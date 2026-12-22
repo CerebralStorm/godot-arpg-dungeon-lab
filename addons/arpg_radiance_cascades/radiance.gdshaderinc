@@ -1,11 +1,12 @@
 // Adds spell light and bounce light to a spatial shader. After setting ALBEDO, NORMAL,
 // ROUGHNESS and METALLIC in fragment(), write:
+//   AO *= radiance_openness(FRAGCOORD.xy, VERTEX);
 //   EMISSION += radiance_light(FRAGCOORD.xy, VERTEX, NORMAL, VIEW, INV_VIEW_MATRIX,
 //           ALBEDO, ROUGHNESS, METALLIC, AO);
 
 global uniform sampler2D radiance_bounce : filter_nearest, repeat_disable;
-global uniform sampler2D radiance_visibility : filter_nearest, repeat_disable;
-global uniform sampler2D radiance_emitters : filter_nearest, repeat_disable;
+global uniform sampler2D radiance_direct : filter_nearest, repeat_disable;
+global uniform sampler2D radiance_direction : filter_nearest, repeat_disable;
 // Brightness of bounce light, or negative while the plugin is not running.
 global uniform float radiance_intensity;
 
@@ -32,72 +33,66 @@ vec3 radiance_highlight(vec3 normal, vec3 view, vec3 light, vec3 base_reflectanc
 	return distribution * masking * fresnel * n_l;
 }
 
+vec4 radiance_sample(sampler2D source, ivec2 texel) {
+	return texelFetch(source, clamp(texel, ivec2(0), textureSize(source, 0) - 1), 0);
+}
+
+// Weights of the four half resolution samples around a pixel. Favors the ones that lie
+// on the same surface.
+vec4 radiance_blend(vec2 pixel, vec3 view_position, out ivec2 corner) {
+	vec2 spot = (pixel - 0.5) * 0.5;
+	corner = ivec2(floor(spot));
+	vec2 blend = spot - vec2(corner);
+	float tolerance = 0.01 * -view_position.z + 2.0 * fwidth(view_position.z);
+	vec4 weights;
+	for (int i = 0; i < 4; i++) {
+		ivec2 offset = ivec2(i & 1, i >> 1);
+		vec2 near = mix(1.0 - blend, blend, vec2(offset));
+		float mismatch = abs(radiance_sample(radiance_bounce, corner + offset).a + view_position.z) / tolerance;
+		weights[i] = (near.x * near.y + 0.001) / (1.0 + pow(mismatch, 4.0));
+	}
+	return weights / (weights.x + weights.y + weights.z + weights.w);
+}
+
+// How much ambient light reaches this place, from 0 in a closed corner to 1 in the open.
+float radiance_openness(vec2 pixel, vec3 view_position) {
+	if (radiance_intensity < 0.0) {
+		return 1.0;
+	}
+	ivec2 corner;
+	vec4 weights = radiance_blend(pixel, view_position, corner);
+	float openness = 0.0;
+	for (int i = 0; i < 4; i++) {
+		openness += radiance_sample(radiance_direct, corner + ivec2(i & 1, i >> 1)).a * weights[i];
+	}
+	return openness;
+}
+
 vec3 radiance_light(vec2 pixel, vec3 view_position, vec3 normal, vec3 view, mat4 view_to_world,
 		vec3 albedo, float roughness, float metallic, float occlusion) {
 	if (radiance_intensity < 0.0) {
 		return vec3(0.0);
 	}
-	// Blend the four half resolution samples that lie on the same surface.
-	ivec2 last = textureSize(radiance_bounce, 0) - 1;
-	vec2 spot = (pixel - 0.5) * 0.5;
-	ivec2 corner = ivec2(floor(spot));
-	vec2 blend = spot - vec2(corner);
-	float tolerance = 0.01 * -view_position.z + 2.0 * fwidth(view_position.z);
+	ivec2 corner;
+	vec4 weights = radiance_blend(pixel, view_position, corner);
 	vec3 bounce = vec3(0.0);
-	uvec4 bits[4];
-	int parity[4];
-	vec4 weights;
-	uvec4 any_bits = uvec4(0u);
+	vec3 direct = vec3(0.0);
+	vec4 direction_spread = vec4(0.0);
 	for (int i = 0; i < 4; i++) {
-		ivec2 offset = ivec2(i & 1, i >> 1);
-		ivec2 texel = clamp(corner + offset, ivec2(0), last);
-		vec4 texel_light = texelFetch(radiance_bounce, texel, 0);
-		vec2 near = mix(1.0 - blend, blend, vec2(offset));
-		float mismatch = abs(texel_light.a + view_position.z) / tolerance;
-		weights[i] = (near.x * near.y + 0.001) / (1.0 + pow(mismatch, 4.0));
-		bounce += texel_light.rgb * weights[i];
-		bits[i] = uvec4(round(texelFetch(radiance_visibility, texel, 0) * 65535.0));
-		any_bits |= bits[i];
-		parity[i] = (texel.x + texel.y) & 1;
+		ivec2 texel = corner + ivec2(i & 1, i >> 1);
+		bounce += radiance_sample(radiance_bounce, texel).rgb * weights[i];
+		direct += radiance_sample(radiance_direct, texel).rgb * weights[i];
+		direction_spread += radiance_sample(radiance_direction, texel) * weights[i];
 	}
-	float total_weight = weights.x + weights.y + weights.z + weights.w;
-	weights /= total_weight;
-	bounce /= total_weight;
-
-	vec3 position = (view_to_world * vec4(view_position, 1.0)).xyz;
 	vec3 world_normal = normalize(mat3(view_to_world) * normal);
 	vec3 world_view = normalize(mat3(view_to_world) * view);
 	vec3 base_reflectance = mix(vec3(0.04), albedo, metallic);
-	vec3 diffuse = bounce * occlusion * radiance_intensity;
-	vec3 highlight = vec3(0.0);
-	for (int group = 0; group < 4; group++) {
-		for (uint left = any_bits[group]; left != 0u; left &= left - 1u) {
-			int bit = int(findLSB(left));
-			int emitter = group * 16 + bit;
-			vec4 start_radius = texelFetch(radiance_emitters, ivec2(0, emitter), 0);
-			vec4 end_range = texelFetch(radiance_emitters, ivec2(1, emitter), 0);
-			vec3 light = texelFetch(radiance_emitters, ivec2(2, emitter), 0).rgb;
-			// Only two of the four samples tested this spell; see light_screen.glsl.
-			float visible = 0.0;
-			float tested = 1e-6;
-			for (int i = 0; i < 4; i++) {
-				if (parity[i] == (emitter & 1)) {
-					visible += weights[i] * float((bits[i][group] >> uint(bit)) & 1u);
-					tested += weights[i];
-				}
-			}
-			vec3 span = end_range.xyz - start_radius.xyz;
-			float along = dot(position - start_radius.xyz, span) / max(dot(span, span), 1e-6);
-			vec3 offset = start_radius.xyz + span * clamp(along, 0.0, 1.0) - position;
-			float reach = length(offset);
-			float edge = reach / end_range.w;
-			float window = max(1.0 - edge * edge * edge * edge, 0.0);
-			light *= visible / tested * window * window / (reach * reach + start_radius.w * start_radius.w);
-			vec3 direction = offset / max(reach, 1e-4);
-			diffuse += light * max(dot(world_normal, direction), 0.0);
-			highlight += light * radiance_highlight(world_normal, world_view, direction,
-					base_reflectance, roughness, start_radius.w / (2.0 * max(reach, 1e-3)));
-		}
-	}
+	// The average direction is shorter where spells shine from opposite sides, which
+	// is exactly how much weaker their summed light is there.
+	vec3 diffuse = direct * max(dot(world_normal, direction_spread.xyz), 0.0);
+	diffuse += bounce * occlusion * radiance_intensity;
+	float focus = length(direction_spread.xyz);
+	vec3 highlight = focus < 0.001 ? vec3(0.0) : direct * focus * radiance_highlight(world_normal, world_view,
+			direction_spread.xyz / focus, base_reflectance, roughness, direction_spread.w);
 	return diffuse * albedo * (1.0 - metallic) + highlight;
 }

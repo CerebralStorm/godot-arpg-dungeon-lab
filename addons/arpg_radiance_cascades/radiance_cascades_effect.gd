@@ -1,8 +1,13 @@
 class_name RadianceCascadesEffect
 extends CompositorEffect
-## Computes spell visibility and bounce light just before opaque objects are drawn.
+## Computes spell light, bounce light and ambient occlusion just before opaque objects are drawn.
 ## Needs a RadianceWorld3D in the scene, and materials that use radiance.gdshaderinc.
 
+## Bounces everything bright on screen: sunlit ground, torches and glowing things. Off, only
+## spells bounce, and the effect rests while there are none.
+@export var scene_light := true
+## Surroundings closer than this darken ambient light, in meters.
+@export_range(0.5, 10.0, 0.1) var occlusion_reach := 3.0
 ## Brightness of bounce light. Each emitter's energy sets its direct light.
 @export_range(0.0, 8.0, 0.01) var intensity := 1.0
 ## Bounce light is not gathered from farther away than this, in meters.
@@ -30,6 +35,9 @@ var _geometry: RadianceGeometry
 var _corner := Vector3i.MAX
 var _dark_frames := FRAMES_TO_FADE
 var _was_idle := true
+var _is_screen_usable := false
+var _last_world_to_clip := Projection()
+var _last_eye := Vector3.ZERO
 var _refill_part := RadianceGPU.REFILL_FRAMES
 var _published: Dictionary[StringName, Texture2DRD] = {}
 
@@ -63,7 +71,7 @@ func submit_geometry(geometry: RadianceGeometry) -> void:
 
 
 func _is_idle() -> bool:
-	return _dark_frames >= FRAMES_TO_FADE
+	return not scene_light and _dark_frames >= FRAMES_TO_FADE
 
 
 func _render_callback(_type: int, render_data: RenderData) -> void:
@@ -86,6 +94,7 @@ func _render_callback(_type: int, render_data: RenderData) -> void:
 		_refill_part = 0
 	if is_idle:
 		_was_idle = true
+		_is_screen_usable = false
 		return
 	_gpu.set_emitters(emitters)
 
@@ -97,6 +106,11 @@ func _render_callback(_type: int, render_data: RenderData) -> void:
 	var world_to_clip := scene.get_view_projection(0) * Projection(camera.affine_inverse())
 	var emitter_count := emitters.size() / RadianceEmitter3D.FLOATS_PER_EMITTER
 	_gpu.set_frame(_pack_frame(world_to_clip, corner, moved, emitter_count))
+	_last_world_to_clip = world_to_clip
+	_last_eye = camera.origin
+	if scene_light and _is_screen_usable:
+		_gpu.gather_screen(buffers.get_color_texture())
+	_is_screen_usable = true
 	# After a single step the old light is close enough to blend away unseen.
 	var is_jump := moved.length_squared() > 3
 	var is_refilled := _update_field(moved, is_jump)
@@ -131,12 +145,13 @@ func _prepare_gpu(size: Vector2i) -> void:
 			_gpu.set_geometry(_geometry)
 		if outdated:
 			_free_later(outdated.free_resources)
-	var old_images: Array[RID] = [_gpu.bounce_image, _gpu.visibility_image]
+	var old_images := _gpu.screen_images()
 	if _gpu.resize_screen(size):
+		_is_screen_usable = false
 		_publish({
 			&"radiance_bounce": _gpu.bounce_image,
-			&"radiance_visibility": _gpu.visibility_image,
-			&"radiance_emitters": _gpu.emitter_image,
+			&"radiance_direct": _gpu.direct_image,
+			&"radiance_direction": _gpu.direction_image,
 		})
 		_free_later(_gpu.free_images.bind(old_images))
 
@@ -163,9 +178,8 @@ func _pack_frame(
 	world_to_clip: Projection, corner: Vector3i, moved: Vector3i, emitter_count: int
 ) -> PackedFloat32Array:
 	var values := PackedFloat32Array()
-	for matrix: Projection in [world_to_clip.inverse(), world_to_clip]:
-		for column: Vector4 in [matrix.x, matrix.y, matrix.z, matrix.w]:
-			values.append_array([column.x, column.y, column.z, column.w])
+	_add_matrix(values, world_to_clip.inverse())
+	_add_matrix(values, world_to_clip)
 	var origin := Vector3(corner) * probe_spacing
 	var grid := RadianceGPU.GRID
 	values.append_array([
@@ -174,4 +188,14 @@ func _pack_frame(
 		moved.x, moved.y, moved.z, emitter_count,
 		1.0 - bounce_falloff, responsiveness, max_distance, 0.0,
 	])
+	_add_matrix(values, _last_world_to_clip)
+	values.append_array([
+		_last_eye.x, _last_eye.y, _last_eye.z, float(scene_light and _is_screen_usable),
+		occlusion_reach, intensity, 0.0, 0.0,
+	])
 	return values
+
+
+func _add_matrix(values: PackedFloat32Array, matrix: Projection) -> void:
+	for column: Vector4 in [matrix.x, matrix.y, matrix.z, matrix.w]:
+		values.append_array([column.x, column.y, column.z, column.w])

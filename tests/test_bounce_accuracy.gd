@@ -17,6 +17,7 @@ func _run() -> void:
 	build_room()
 	effect.bounce_falloff = 1.0
 	effect.responsiveness = 1.0
+	effect.scene_light = false
 	var spell := add_spell(SPELL, ENERGY)
 	for box: MeshInstance3D in room.find_children("*", "MeshInstance3D", true, false):
 		_boxes.append(box.transform * box.mesh.get_aabb())

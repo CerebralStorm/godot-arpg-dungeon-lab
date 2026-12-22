@@ -18,6 +18,9 @@ layout(set = 0, binding = 0, std140) uniform Frame {
 	vec4 grid;      // Probes per axis in cascade 0, cascade count.
 	vec4 moved;     // Probes the volume moved since the last update, emitter count.
 	vec4 transport; // Light kept per bounce, new light per frame, max distance, node count.
+	mat4 last_world_to_clip;
+	vec4 last_eye;  // Camera position in the last frame, and whether that frame is usable.
+	vec4 scene;     // Reach of ambient occlusion, brightness of bounce light.
 	vec4 screen;    // Half resolution size, full resolution size.
 } frame;
 

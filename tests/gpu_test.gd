@@ -62,7 +62,7 @@ func draw_frames(count: int) -> void:
 		await RenderingServer.frame_post_draw
 
 
-## Bounce light at a cascade 0 probe, one color for each of the six axis directions.
+## Bounce light at a cascade 0 probe, with openness in alpha, one color for each of the six axis directions.
 func read_probe(probe: Vector3i) -> Array[Color]:
 	var gpu := effect._gpu
 	var grid := RadianceGPU.GRID
@@ -74,7 +74,9 @@ func read_probe(probe: Vector3i) -> Array[Color]:
 	var faces: Array[Color] = []
 	for face: int in RadianceGPU.FACES:
 		var at := face * RadianceGPU.BYTES_PER_LIGHT
-		faces.append(Color(bytes.decode_half(at), bytes.decode_half(at + 2), bytes.decode_half(at + 4)))
+		faces.append(Color(
+			bytes.decode_half(at), bytes.decode_half(at + 2), bytes.decode_half(at + 4), bytes.decode_half(at + 6)
+		))
 	return faces
 
 

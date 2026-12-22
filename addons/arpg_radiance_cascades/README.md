@@ -1,6 +1,6 @@
 # ARPG Radiance Cascades
 
-Real-time spell lighting for top-down games in Godot 4 Forward+. Spells cast shadows, and their light bounces off walls and floors.
+Real-time global illumination for top-down games in Godot 4 Forward+. Spells cast soft shadows, everything bright on screen bounces light onto its surroundings, and enclosed places are darker.
 
 ## Set up
 
@@ -14,7 +14,8 @@ Real-time spell lighting for top-down games in Godot 4 Forward+. Spells cast sha
 #include "res://addons/arpg_radiance_cascades/radiance.gdshaderinc"
 
 void fragment() {
-	// ALBEDO, NORMAL, ROUGHNESS and METALLIC are set here.
+	// ALBEDO, NORMAL, ROUGHNESS, METALLIC and AO are set here.
+	AO *= radiance_openness(FRAGCOORD.xy, VERTEX);
 	EMISSION += radiance_light(FRAGCOORD.xy, VERTEX, NORMAL, VIEW, INV_VIEW_MATRIX,
 			ALBEDO, ROUGHNESS, METALLIC, AO);
 }
@@ -38,7 +39,9 @@ Up to 64 emitters light the scene at once. Beyond that, the ones nearest the cam
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `intensity` | 1.0 | Brightness of bounce light only |
+| `scene_light` | on | Bounces everything bright on screen: sunlit ground, lamps, glowing things. Off, only spells bounce, and the effect rests while there are none |
+| `intensity` | 1.0 | Brightness of bounce light only. 1 is physically right. Dark ground or strong ambient light can hide that, so try 3 to 6 there |
+| `occlusion_reach` | 3 m | Surroundings closer than this darken ambient light |
 | `max_distance` | 16 m | Longest bounce |
 | `cascade_count` | 4 | Each one more doubles the reach of bounce light, at a cost |
 | `bounce_falloff` | 0.2 | Extra light lost at every bounce |
@@ -48,22 +51,25 @@ Up to 64 emitters light the scene at once. Beyond that, the ones nearest the cam
 
 ## How it works
 
-- **Spell light** is computed per pixel in the material. A half resolution pass finds which spells in range each pixel can see.
+- **Spell light** comes straight from the emitters. A half resolution pass adds up all spells with their shadows, so materials do the same work for one spell as for sixty. Shadows blur with the size of the spell and the distance from what casts them. Spells that add less than 10% of the light at a pixel use the shadows of the nearest probe.
 - **Rays** step through a distance field: a 3D image around the camera that stores how far the nearest surface is, so their cost does not grow with the detail of the level. It is filled from the level's triangles, and only where the camera has just arrived. Shadows closer than 35 cm come from the depth image instead.
 - **Bounce light** comes from probes in four radiance cascades. Coarser cascades have fewer probes but more and longer rays. All keep full detail in height, because game levels are wide and low, and all but the finest skip steep upward rays.
 - **Leaks** are stopped by rays, not guesses: a probe lights a pixel, or passes light to another probe, only if nothing stands between them.
-- **Without spells** the effect does no GPU work once the last light has faded.
+- **Scene light** comes from the last frame: where a ray lands on something visible, it reads what was drawn there. That includes every light in the game, with its own shadows, at a cost that never changes.
+- **Without `scene_light`** the effect does no GPU work once the last spell has faded.
 
 ## Limits
 
 - Only static `MeshInstance3D` and `MultiMeshInstance3D` geometry blocks and bounces light. Moving characters receive light but cast only short contact shadows from it.
 - Cut-out materials, such as leaves on cards, do not block light. A custom shader counts as solid unless its material has the metadata `radiance_cutout` set to `true`. Small copies in a `MultiMesh` are skipped too; see `smallest_copy`.
 - The distance field holds details down to about 12 cm (a quarter of `probe_spacing`). Finer ones cast rounded shadows or none.
-- Light bounces in one color per mesh: the `radiance_albedo` metadata (a `Color`), or else the albedo of its `StandardMaterial3D`, or else gray.
+- Scene light bounces only from what is on screen. A sunlit wall just outside the picture adds nothing.
+- Light from spells bounces off screen in one color per mesh: the `radiance_albedo` metadata (a `Color`), or else the albedo of its `StandardMaterial3D`, or else gray.
 - Call `rebuild_geometry()` after changing the level. It simplifies each new mesh once, in the background, and the old lighting stays until all are ready. `is_preparing()` tells when that is.
 - With only a few spells, an ordinary `OmniLight3D` with shadows is cheaper and can look much the same outdoors. Compare both in your own level first.
 - Transparent materials are not supported, since light is worked out for the opaque surface behind them.
-- Fine contact shadows look slightly stepped, because shadows are traced at half resolution.
+- Contact shadows are a guess from the depth image. Beside tall objects they can show a faint dotted pattern.
+- Where spells of different colors shine on a bumpy surface from opposite sides, the bumps show their average direction.
 - Tested with Godot 4.7.2 and 4.8 on an Apple M2 Pro, with Metal and with Vulkan through MoltenVK. Not yet tested on Windows.
 
 MIT license, see [LICENSE](LICENSE).

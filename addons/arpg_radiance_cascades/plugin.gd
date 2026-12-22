@@ -4,8 +4,8 @@ extends EditorPlugin
 
 const GLOBALS: Dictionary[String, Dictionary] = {
 	"radiance_bounce": {"type": "sampler2D", "value": ""},
-	"radiance_visibility": {"type": "sampler2D", "value": ""},
-	"radiance_emitters": {"type": "sampler2D", "value": ""},
+	"radiance_direct": {"type": "sampler2D", "value": ""},
+	"radiance_direction": {"type": "sampler2D", "value": ""},
 	"radiance_intensity": {"type": "float", "value": -1.0},
 }
 

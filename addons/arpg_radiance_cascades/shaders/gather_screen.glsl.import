@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://uiohjx5o3v7h"
+path="res://.godot/imported/gather_screen.glsl-5ceb5afe56c79b10fe9ef8cb1069db8e.res"
+
+[deps]
+
+source_file="res://addons/arpg_radiance_cascades/shaders/gather_screen.glsl"
+dest_files=["res://.godot/imported/gather_screen.glsl-5ceb5afe56c79b10fe9ef8cb1069db8e.res"]
+
+[params]
+

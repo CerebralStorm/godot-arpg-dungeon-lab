@@ -9,12 +9,14 @@ const FACES := 6
 const BYTES_PER_LIGHT := 8
 const GROUP_SIZE := 64
 const SMALLEST_BUFFER := 128
+const FRAME_FLOATS := 76
 ## Must match common.glslinc.
 const VOXELS_PER_PROBE := 4
 ## A changed level is written into the distance field over this many frames.
 const REFILL_FRAMES := 8
 const SHADERS: Dictionary[StringName, RDShaderFile] = {
 	&"fill": preload("shaders/fill_field.glsl"),
+	&"gather": preload("shaders/gather_screen.glsl"),
 	&"link": preload("shaders/link_probes.glsl"),
 	&"watch": preload("shaders/watch_emitters.glsl"),
 	&"trace": preload("shaders/trace_cascade.glsl"),
@@ -29,8 +31,10 @@ enum Binding {
 }
 
 var bounce_image: RID
-var visibility_image: RID
-var emitter_image: RID
+var direct_image: RID
+var direction_image: RID
+var _screen_light: RID
+var _screen_bounce: RID
 var _field_image: RID
 
 var _device := RenderingServer.get_rendering_device()
@@ -72,7 +76,7 @@ func _init(cascade_count: int) -> void:
 		probes += _probe_count(level)
 		rays += _ray_count(level)
 	var light_bytes := _probe_count(0) * FACES * BYTES_PER_LIGHT
-	_buffers[Binding.FRAME] = _device.uniform_buffer_create(52 * 4)
+	_buffers[Binding.FRAME] = _device.uniform_buffer_create(FRAME_FLOATS * 4)
 	_buffers[Binding.EMITTERS] = _storage(MAX_EMITTERS * RadianceEmitter3D.FLOATS_PER_EMITTER * 4)
 	_buffers[Binding.LINKS] = _storage(probes * 4)
 	_buffers[Binding.SEEN] = _storage(_probe_count(0) * 8)
@@ -80,9 +84,6 @@ func _init(cascade_count: int) -> void:
 	_buffers[Binding.BOUNCE_BEFORE] = _storage(light_bytes)
 	_buffers[Binding.BOUNCE_AFTER] = _storage(light_bytes)
 	set_geometry(null)
-	emitter_image = _image(
-		Vector2i(3, MAX_EMITTERS), RenderingDevice.DATA_FORMAT_R32G32B32A32_SFLOAT, false
-	)
 
 
 func free_resources() -> void:
@@ -91,7 +92,8 @@ func free_resources() -> void:
 			_device.free_rid(rid)
 	_device.free_rid(_sampler)
 	_device.free_rid(_field_sampler)
-	free_images([bounce_image, visibility_image, emitter_image, _field_image])
+	free_images([_field_image])
+	free_images(screen_images())
 
 
 func free_images(images: Array[RID]) -> void:
@@ -115,8 +117,6 @@ func set_emitters(data: PackedFloat32Array) -> void:
 		return
 	var bytes := data.to_byte_array()
 	_device.buffer_update(_buffers[Binding.EMITTERS], 0, bytes.size(), bytes)
-	bytes.resize(MAX_EMITTERS * RadianceEmitter3D.FLOATS_PER_EMITTER * 4)
-	_device.texture_update(emitter_image, 0, bytes)
 
 
 ## Returns true when it made new screen images. The caller frees the old ones.
@@ -124,9 +124,17 @@ func resize_screen(size: Vector2i) -> bool:
 	if size == _screen_size:
 		return false
 	_screen_size = size
-	bounce_image = _image(half_size(), RenderingDevice.DATA_FORMAT_R16G16B16A16_SFLOAT, true)
-	visibility_image = _image(half_size(), RenderingDevice.DATA_FORMAT_R16G16B16A16_UNORM, true)
+	bounce_image = _image(half_size())
+	direct_image = _image(half_size())
+	direction_image = _image(half_size())
+	_screen_light = _image((_screen_size + Vector2i(7, 7)) / 8)
+	_screen_bounce = _image((_screen_size + Vector2i(7, 7)) / 8)
 	return true
+
+
+## Every image whose size follows the screen.
+func screen_images() -> Array[RID]:
+	return [bounce_image, direct_image, direction_image, _screen_light, _screen_bounce]
 
 
 func half_size() -> Vector2i:
@@ -179,24 +187,41 @@ func update_probes(all_cascades: bool) -> void:
 	_dispatch(&"resolve", _probe_count(0), 0)
 
 
+## Keeps a small copy of the last finished frame for rays to read.
+func gather_screen(color: RID) -> void:
+	_dispatch_screen(&"gather", (_screen_size + Vector2i(7, 7)) / 8, [
+		_uniform(0, RenderingDevice.UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, [_sampler, color]),
+		_uniform(1, RenderingDevice.UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, [_sampler, bounce_image]),
+		_uniform(2, RenderingDevice.UNIFORM_TYPE_IMAGE, [_screen_light]),
+		_uniform(3, RenderingDevice.UNIFORM_TYPE_IMAGE, [_screen_bounce]),
+	])
+
+
 func light_screen(depth: RID) -> void:
-	var images: Array[RDUniform] = [
+	_dispatch_screen(&"screen", half_size(), [
 		_uniform(0, RenderingDevice.UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, [_sampler, depth]),
 		_uniform(1, RenderingDevice.UNIFORM_TYPE_IMAGE, [bounce_image]),
-		_uniform(2, RenderingDevice.UNIFORM_TYPE_IMAGE, [visibility_image]),
-	]
-	var groups := (half_size() + Vector2i(7, 7)) / 8
-	var list := _begin(&"screen", [0, 0, 0, 0])
-	_device.compute_list_bind_uniform_set(
-		list, UniformSetCacheRD.get_cache(_shaders[&"screen"], 1, images), 1
-	)
-	_device.compute_list_dispatch(list, groups.x, groups.y, 1)
-	_device.compute_list_end()
+		_uniform(2, RenderingDevice.UNIFORM_TYPE_IMAGE, [direct_image]),
+		_uniform(3, RenderingDevice.UNIFORM_TYPE_IMAGE, [direction_image]),
+	])
 	_device.capture_timestamp("Radiance end")
+
+
+func _dispatch_screen(key: StringName, size: Vector2i, images: Array[RDUniform]) -> void:
+	var list := _begin(key, [0, 0, 0, 0])
+	_device.compute_list_bind_uniform_set(list, UniformSetCacheRD.get_cache(_shaders[key], 1, images), 1)
+	_device.compute_list_dispatch(list, ceili(size.x / 8.0), ceili(size.y / 8.0), 1)
+	_device.compute_list_end()
 
 
 func _dispatch(key: StringName, count: int, level: int) -> void:
 	var list := _begin(key, [level, 0, 0, 0])
+	if key == &"trace":
+		var shown: Array[RDUniform] = [
+			_uniform(0, RenderingDevice.UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, [_sampler, _screen_light]),
+			_uniform(1, RenderingDevice.UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, [_sampler, _screen_bounce]),
+		]
+		_device.compute_list_bind_uniform_set(list, UniformSetCacheRD.get_cache(_shaders[key], 1, shown), 1)
 	_device.compute_list_dispatch(list, ceili(float(count) / GROUP_SIZE), 1, 1)
 	_device.compute_list_end()
 
@@ -250,17 +275,12 @@ func _replace_storage(binding: Binding, data: PackedFloat32Array) -> void:
 	_buffers[binding] = _device.storage_buffer_create(bytes.size(), bytes)
 
 
-func _image(size: Vector2i, data_format: RenderingDevice.DataFormat, is_written_by_gpu: bool) -> RID:
+func _image(size: Vector2i) -> RID:
 	var format := RDTextureFormat.new()
 	format.width = size.x
 	format.height = size.y
-	format.format = data_format
-	format.usage_bits = RenderingDevice.TEXTURE_USAGE_SAMPLING_BIT
-	format.usage_bits |= (
-		RenderingDevice.TEXTURE_USAGE_STORAGE_BIT
-		if is_written_by_gpu
-		else RenderingDevice.TEXTURE_USAGE_CAN_UPDATE_BIT
-	)
+	format.format = RenderingDevice.DATA_FORMAT_R16G16B16A16_SFLOAT
+	format.usage_bits = RenderingDevice.TEXTURE_USAGE_SAMPLING_BIT | RenderingDevice.TEXTURE_USAGE_STORAGE_BIT
 	return _device.texture_create(format, RDTextureView.new())
 
 

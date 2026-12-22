@@ -38,11 +38,11 @@ radiance_bounce={
 "type": "sampler2D",
 "value": ""
 }
-radiance_visibility={
+radiance_direct={
 "type": "sampler2D",
 "value": ""
 }
-radiance_emitters={
+radiance_direction={
 "type": "sampler2D",
 "value": ""
 }

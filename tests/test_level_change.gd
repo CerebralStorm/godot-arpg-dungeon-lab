@@ -8,6 +8,7 @@ const FAR_SIDE: Array[Vector3] = [
 
 func _run() -> void:
 	build_room()
+	effect.scene_light = false
 	add_spell(Vector3(-1.5, 0.9, 2.0), 20.0)
 	await draw_frames(60)
 	var open := _far_light()

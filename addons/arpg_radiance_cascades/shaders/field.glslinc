@@ -32,6 +32,29 @@ float march(vec3 origin, vec3 direction, float limit, bool ends_at_point) {
 	return limit;
 }
 
+// Share of a glowing ball of this size that is visible. Shadows blur with distance from
+// what casts them, because the ray widens toward the ball.
+float visible_share(vec3 from, vec3 to, float size) {
+	vec3 offset = to - from;
+	float reach = length(offset);
+	vec3 direction = offset / max(reach, 1e-4);
+	float thickness = 0.5 * SURFACE_VOXELS * voxel_size();
+	float travelled = 0.5 * voxel_size();
+	float share = 1.0;
+	for (int step = 0; step < MAX_STEPS && travelled < reach; ++step) {
+		vec3 position = from + direction * travelled;
+		if (!in_field(position)) break;
+		float gap = field_at(position).a;
+		float to_end = 0.3 * min(travelled, reach - travelled);
+		float blocked_below = min(thickness, to_end);
+		float width = min(size * travelled / reach + 0.5 * thickness, to_end);
+		share = min(share, (gap - blocked_below) / max(width, 1e-4));
+		if (share <= 0.0) return 0.0;
+		travelled += max(gap, 0.5 * voxel_size());
+	}
+	return smoothstep(0.0, 1.0, share);
+}
+
 bool is_far_blocked(vec3 from, vec3 to) {
 	vec3 offset = to - from;
 	float reach = length(offset);

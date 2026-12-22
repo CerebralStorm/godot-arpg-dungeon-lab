@@ -15,16 +15,16 @@ void main() {
 	ivec3 before = probe + ivec3(frame.moved.xyz);
 	bool known = all(greaterThanEqual(before, ivec3(0))) && all(lessThan(before, grid));
 	for (int face = 0; face < FACES; ++face) {
-		vec3 total = vec3(0.0);
+		vec4 total = vec4(0.0);
 		float total_weight = 0.0;
 		for (int ray = 0; ray < ray_count; ++ray) {
 			ivec2 cell = ivec2(ray % BASE_DIRECTIONS.x, ray / BASE_DIRECTIONS.x);
 			float weight = max(dot(ray_direction(cell, BASE_DIRECTIONS), face_direction(face)), 0.0);
-			total += unpack_light(radiance[index * ray_count + ray]).rgb * weight;
+			total += unpack_light(radiance[index * ray_count + ray]) * weight;
 			total_weight += weight;
 		}
-		vec3 light = total / total_weight;
+		vec4 light = total / total_weight;
 		if (known) light = mix(bounce_last_time(probe, face), light, frame.transport.y);
-		bounce_after[index * FACES + face] = pack_light(light, 0.0);
+		bounce_after[index * FACES + face] = pack_light(light.rgb, light.a);
 	}
 }

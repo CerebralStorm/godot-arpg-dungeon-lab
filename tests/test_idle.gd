@@ -1,11 +1,12 @@
 extends GpuTest
 ## The plugin must stop working once spell light has died away, and start again with the next spell.
 
-const PLACE := Vector3(-3.0, 0.0, 2.0)
+const PLACE := Vector3(-4.5, 0.0, 1.5)
 
 
 func _run() -> void:
 	build_room()
+	effect.scene_light = false
 	var spell := add_spell(Vector3(-3.4, 0.9, 1.0), 10.0)
 	await draw_frames(30)
 	check(effect.active_intensity() >= 0.0, "a spell keeps the effect running")

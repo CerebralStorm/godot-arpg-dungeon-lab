@@ -9,12 +9,12 @@ layout(set = 0, binding = 8, std430) buffer BounceAfter { uvec2 bounce_after[]; 
 
 layout(push_constant, std430) uniform Pass { ivec4 cascade; } pass_data;
 
-// Last update's bounce light, allowing for how far the volume has moved since.
-vec3 bounce_last_time(ivec3 probe, int face) {
+// Last update's bounce light and openness, allowing for how far the volume has moved since.
+vec4 bounce_last_time(ivec3 probe, int face) {
 	ivec3 before = probe + ivec3(frame.moved.xyz);
 	ivec3 grid = grid_at(0);
-	if (any(lessThan(before, ivec3(0))) || any(greaterThanEqual(before, grid))) return vec3(0.0);
-	return unpack_light(bounce_before[probe_index(before, grid) * FACES + face]).rgb;
+	if (any(lessThan(before, ivec3(0))) || any(greaterThanEqual(before, grid))) return vec4(0.0, 0.0, 0.0, 1.0);
+	return unpack_light(bounce_before[probe_index(before, grid) * FACES + face]);
 }
 
 int first_probe(int level) {

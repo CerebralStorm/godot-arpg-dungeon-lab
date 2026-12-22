@@ -26,6 +26,7 @@ void fragment() {
 	float seam = smoothstep(0.455, 0.49, edge);
 	ALBEDO = tint.rgb * mix(0.75, 1.1, grain(spot)) * mix(1.0, 0.45, seam);
 	ROUGHNESS = mix(mix(0.35, 0.7, grain(spot + 57.0)), 0.95, seam);
+	AO *= radiance_openness(FRAGCOORD.xy, VERTEX);
 	EMISSION = radiance_light(FRAGCOORD.xy, VERTEX, NORMAL, VIEW, INV_VIEW_MATRIX,
 			ALBEDO, ROUGHNESS, METALLIC, 1.0);
 }

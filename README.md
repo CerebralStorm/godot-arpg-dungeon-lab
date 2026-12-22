@@ -1,8 +1,10 @@
 # ARPG radiance cascades for Godot
 
-A Godot 4 (Forward+) plugin that lights a top-down action RPG with its spells: every fireball casts shadows and bounces colored light onto nearby floors, walls and characters, in real time.
+A Godot 4 (Forward+) plugin for global illumination in top-down action RPGs. Every fireball casts soft shadows, everything bright on screen bounces colored light onto nearby floors, walls and characters, and corners darken, all in real time.
 
 ![Thirty moving spells in the test room](docs/images/thirty_spells.jpg)
+
+![An ordinary lamp whose light bounces off a red wall](docs/images/scene_light.jpg)
 
 The plugin is the folder [addons/arpg_radiance_cascades](addons/arpg_radiance_cascades). Its [README](addons/arpg_radiance_cascades/README.md) covers installation, settings and limits. The rest of this repository tests it.
 
@@ -25,17 +27,19 @@ Thirty moving spells, camera panning at walking pace, 600 frames, Godot 4.8 on a
 
 | Resolution | Average | Median frame | Slowest 1% |
 | --- | --- | --- | --- |
-| 1920 x 1080 | 119 FPS | 8.3 ms | 11.2 ms |
-| 2560 x 1440 | 90 FPS | 11.0 ms | 13.2 ms |
+| 1920 x 1080 | 140 FPS | 6.9 ms | 10.8 ms |
+| 2560 x 1440 | 99 FPS | 10.0 ms | 12.1 ms |
 
-At 1440p the same scene takes about 4 ms without the plugin. A full game leaves less room than this small test scene does.
+The plugin's own GPU work is about 3.1 ms of that at 1080p. At 1440p the same scene takes about 4 ms without the plugin. A full game leaves less room than this small test scene does.
 
 The GPU tests check that:
 
 - total bounce light is within 15% of a brute-force traced reference (currently 14% above it);
 - a spell right behind a 15 cm wall adds less than 1% of its light to the far side (currently 0.00%);
 - walling up a doorway while the camera moves gives the same light as a level that always had that wall;
-- the plugin stops working when no spell is lit, and starts again with the next one.
+- an ordinary Godot lamp bounces off a red wall, and that light goes out with the lamp even at 40 times the normal bounce;
+- a closed corner gets less ambient light than open floor;
+- without scene light, the plugin stops working when no spell is lit, and starts again with the next one.
 
 ## License
 
