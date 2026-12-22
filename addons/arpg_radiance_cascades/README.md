@@ -22,6 +22,8 @@ void fragment() {
 
 The light is added on top of the game's own, so existing lights and ambient color stay as they are. A `StandardMaterial3D` must be converted to a shader first.
 
+Put the `#include` above the material's own uniforms. Below them, a uniform with a common name such as `roughness` stops the shader from compiling. Godot applies `NORMAL_MAP` only after `fragment()`, so a material that uses one must apply it to the normal it passes in, or spell light will look flat.
+
 ## Emitters
 
 | Shape | Use |
@@ -54,7 +56,8 @@ Up to 64 emitters light the scene at once. Beyond that, the ones nearest the cam
 
 - Only static `MeshInstance3D` geometry blocks and bounces light. Moving characters receive light but cast no shadow from it, and `MultiMesh` instances are ignored.
 - Light bounces in one color per mesh: the `radiance_albedo` metadata (a `Color`), or else the albedo of its `StandardMaterial3D`, or else gray.
-- Call `rebuild_geometry()` after changing the level. It runs on the CPU and stalls the game: about 0.5 s for 11,500 triangles and 2.4 s for 46,000. Point it at simplified meshes if the level is detailed.
+- Call `rebuild_geometry()` after changing the level. It runs on the CPU and stalls the game: about 0.5 s for 11,500 triangles and 2.4 s for 46,000. A detailed outdoor level took 7 to 9 s, too long for a game that streams its world. Point it at simplified meshes if the level is detailed.
+- With only a few spells, an ordinary `OmniLight3D` with shadows is cheaper and can look much the same outdoors. Compare both in your own level first.
 - Transparent materials are not supported, since light is worked out for the opaque surface behind them.
 - Fine contact shadows look slightly stepped, because shadows are traced at half resolution.
 - Tested with Godot 4.7.2 and 4.8 on an Apple M2 Pro, with Metal and with Vulkan through MoltenVK. Not yet tested on Windows.
