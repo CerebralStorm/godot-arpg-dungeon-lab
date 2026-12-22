@@ -92,7 +92,7 @@ func _benchmark(frame_count: int) -> void:
 	get_tree().quit()
 
 
-## Sums the time from each GPU timestamp to the next. Metal reports only zeros.
+## Sums the time from each GPU timestamp to the next. Godot 4.7 on Metal reports only zeros.
 func _add_gpu_passes(totals: Dictionary[String, float]) -> void:
 	var device := RenderingServer.get_rendering_device()
 	for index: int in device.get_captured_timestamps_count() - 1:

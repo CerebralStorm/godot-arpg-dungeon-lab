@@ -8,27 +8,27 @@ The plugin is the folder [addons/arpg_radiance_cascades](addons/arpg_radiance_ca
 
 ## Try it
 
-The scripts expect Godot 4.7 at `/Applications/Godot.app`. Set `GODOT` to use another copy.
+The project works in Godot 4.7 and 4.8. The scripts expect it at `/Applications/Godot.app`. Set `GODOT` to use another copy.
 
 | Command | What it does |
 | --- | --- |
 | `tools/run_scene.sh rc_arpg_test` | A fireball and a lightning orb circle a room with a thin dividing wall |
 | `tools/run_scene.sh rc_stress_test` | Thirty moving spells |
 | `tools/run_scene.sh rc_arpg_test capture` | Saves screenshots to `debug_captures/` |
-| `tools/run_scene.sh rc_stress_test benchmark 2560x1440` | Logs frame times. Add `vulkan` for the time of each GPU pass |
+| `tools/run_scene.sh rc_stress_test benchmark 2560x1440` | Logs frame times and the time of each GPU pass. Godot 4.7 needs `vulkan` at the end to report passes |
 | `tools/check.sh` | Boots every scene without a window and fails on any error or warning |
 | `tools/run_tests.sh` | Runs the GPU tests in small windows |
 
 ## Measured results
 
-Thirty moving spells, camera panning at walking pace, 300 frames, Godot 4.7.2 on an Apple M2 Pro (16-core GPU) with Metal and VSync off:
+Thirty moving spells, camera panning at walking pace, 300 frames, Godot 4.8 on an Apple M2 Pro (16-core GPU) with Metal and VSync off:
 
 | Resolution | Average | Median frame | Slowest 1% |
 | --- | --- | --- | --- |
-| 1920 x 1080 | 105 FPS | 9.4 ms | 11.8 ms |
-| 2560 x 1440 | 69 FPS | 14.4 ms | 16.6 ms |
+| 1920 x 1080 | 104 FPS | 9.4 ms | 12.0 ms |
+| 2560 x 1440 | 69 FPS | 14.4 ms | 16.7 ms |
 
-At 1440p the same scene takes about 4 ms without the plugin. A full game leaves less room than this small test scene does.
+Godot 4.7.2 is just as fast. At 1440p the same scene takes about 4 ms without the plugin. A full game leaves less room than this small test scene does.
 
 The GPU tests check that:
 

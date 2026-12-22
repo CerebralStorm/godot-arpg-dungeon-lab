@@ -57,6 +57,6 @@ Up to 64 emitters light the scene at once. Beyond that, the ones nearest the cam
 - Call `rebuild_geometry()` after changing the level. It runs on the CPU and stalls the game: about 0.5 s for 11,500 triangles and 2.4 s for 46,000. Point it at simplified meshes if the level is detailed.
 - Transparent materials are not supported, since light is worked out for the opaque surface behind them.
 - Fine contact shadows look slightly stepped, because shadows are traced at half resolution.
-- Tested with Godot 4.7.2 on an Apple M2 Pro, with Metal and with Vulkan through MoltenVK. Not yet tested on Windows or Godot 4.8.
+- Tested with Godot 4.7.2 and 4.8 on an Apple M2 Pro, with Metal and with Vulkan through MoltenVK. Not yet tested on Windows.
 
 MIT license, see [LICENSE](LICENSE).
