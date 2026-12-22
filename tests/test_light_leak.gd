@@ -10,10 +10,15 @@ const LIT: Array[Vector3] = [Vector3(-1.5, 0.1, -4.0), Vector3(-2.0, 0.1, -4.5),
 func _run() -> void:
 	build_room()
 	# Shut the doorway, so any light on the far side is a leak and not a real bounce.
-	var door := MeshInstance3D.new()
-	var mesh := BoxMesh.new()
-	mesh.size = Vector3(DungeonRoom.DIVIDER_THICKNESS, DungeonRoom.WALL_HEIGHT, 2.0)
-	door.mesh = mesh
+	# A turned and stretched copy in a MultiMesh must block light like any other wall.
+	var door := MultiMeshInstance3D.new()
+	door.multimesh = MultiMesh.new()
+	door.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	door.multimesh.mesh = BoxMesh.new()
+	door.multimesh.instance_count = 1
+	var size := Vector3(2.0, DungeonRoom.WALL_HEIGHT, DungeonRoom.DIVIDER_THICKNESS)
+	var turned := Basis(Vector3.UP, PI / 2.0) * Basis.from_scale(size)
+	door.multimesh.set_instance_transform(0, Transform3D(turned, Vector3.ZERO))
 	door.position = Vector3(0, DungeonRoom.WALL_HEIGHT / 2.0, 2)
 	room.add_child(door)
 	world.rebuild_geometry()

@@ -3,6 +3,7 @@
 // Traces every ray of one cascade as far as that cascade reaches. A ray that hits
 // nothing continues with the light the next cascade gathered, so the coarsest runs first.
 #include "common.glslinc"
+#include "field.glslinc"
 #include "probe_buffers.glslinc"
 layout(local_size_x = 64) in;
 
@@ -96,14 +97,12 @@ void main() {
 	if (!inside && (level == 0 || direction.y < HIGHEST_FAR_RAY)) {
 		// Starts at the probe, not where the finer cascade stopped. That overlap costs
 		// little, and without it rays near a floor would begin underneath it.
-		Hit hit = trace(position, direction, reach, false);
-		if (hit.triangle < 0) {
+		float distance = march(position, direction, reach, false);
+		if (distance >= reach) {
 			if (level + 1 < int(frame.grid.w)) light = light_beyond(position, probe, level, cell, directions);
-		} else if (!hit.from_behind) {
-			Triangle surface = triangles[hit.triangle];
-			vec3 normal = normalize(cross(surface.second_blue.xyz, surface.first_green.xyz));
-			vec3 albedo = vec3(surface.corner_red.w, surface.first_green.w, surface.second_blue.w);
-			light = albedo * light_at(position + direction * hit.distance, normal);
+		} else {
+			vec3 surface = position + direction * distance;
+			light = field_at(surface).rgb * light_at(surface, field_normal(surface));
 		}
 	}
 	radiance[first_ray(level) + index] = pack_light(light, 0.0);

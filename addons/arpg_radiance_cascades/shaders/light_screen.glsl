@@ -5,8 +5,15 @@
 // Both first list the rays they need and then trace them. GPU threads run in lockstep,
 // so a pixel that skipped a ray in the middle of the loop would only wait for the others.
 #include "common.glslinc"
+#include "field.glslinc"
 #include "probe_buffers.glslinc"
 layout(local_size_x = 8, local_size_y = 8) in;
+// Shadows this close, in meters, come from the depth image. It holds everything on
+// screen in full detail, characters included.
+#define CONTACT_DISTANCE 0.35
+#define CONTACT_STEPS 8
+// The depth image does not say how thick things are. Leaves should not shade like walls.
+#define ASSUMED_THICKNESS 0.12
 layout(set = 1, binding = 0) uniform sampler2D depth_buffer;
 layout(set = 1, binding = 1, rgba16f) uniform writeonly image2D bounce_image;
 layout(set = 1, binding = 2, rgba16) uniform writeonly image2D visibility_image;
@@ -56,7 +63,7 @@ vec3 bounce_at(vec3 position, vec3 normal) {
 	for (; wanted != 0u; wanted &= wanted - 1u) {
 		int i = int(findLSB(wanted));
 		ivec3 probe = corner + corner_offset(i);
-		if (is_blocked(position + normal * 0.03, probe_position(probe, 0))) continue;
+		if (is_far_blocked(position + normal * voxel_size(), probe_position(probe, 0))) continue;
 		int index = probe_index(probe, grid);
 		for (int axis = 0; axis < 3; ++axis) {
 			int face = axis * 2 + int(normal[axis] < 0.0);
@@ -65,6 +72,26 @@ vec3 bounce_at(vec3 position, vec3 normal) {
 		total_weight += weights[i];
 	}
 	return total_weight > 1e-4 ? total / total_weight * edge_fade : vec3(0.0);
+}
+
+bool is_contact_shadowed(vec3 start, vec3 target) {
+	vec3 offset = target - start;
+	vec3 stride = offset * min(CONTACT_DISTANCE / max(length(offset), 1e-4), 1.0) / float(CONTACT_STEPS);
+	for (int i = 1; i <= CONTACT_STEPS; ++i) {
+		vec4 clip = frame.world_to_clip * vec4(start + stride * float(i), 1.0);
+		vec2 place = clip.xy / clip.w * 0.5 + 0.5;
+		if (any(lessThan(place, vec2(0.0))) || any(greaterThanEqual(place, vec2(1.0)))) return false;
+		float behind = clip.w - surface_at(ivec2(place * frame.screen.zw)).w;
+		if (behind > 0.5 * SURFACE_GAP && behind < ASSUMED_THICKNESS) return true;
+	}
+	return false;
+}
+
+// Exact triangles stand in wherever the field does not reach.
+bool is_shadowed(vec3 position, vec3 normal, vec3 target) {
+	if (!in_field(position) || !in_field(target)) return is_blocked(position + normal * SURFACE_GAP, target);
+	return is_contact_shadowed(position + normal * SURFACE_GAP, target)
+			|| is_far_blocked(position + normal * voxel_size(), target);
 }
 
 // Each texel tests every second spell, in a checkerboard that the material fills in.
@@ -82,7 +109,7 @@ uvec4 visible_emitters(vec3 position, vec3 normal, ivec2 texel) {
 		wanted[word] &= wanted[word] - 1u;
 		vec3 offset = nearest_emitter_point(emitters[i], position) - position;
 		vec3 target = position + offset * max(1.0 - emitters[i].start_radius.w / max(length(offset), 1e-4), 0.0);
-		if (!is_blocked(position + normal * 0.03, target)) bits[i >> 4] |= 1u << (i & 15);
+		if (!is_shadowed(position, normal, target)) bits[i >> 4] |= 1u << (i & 15);
 	}
 	return bits;
 }

@@ -46,5 +46,5 @@ func _add_box(center: Vector3, size: Vector3, tint: Color) -> void:
 	var instance := MeshInstance3D.new()
 	instance.mesh = mesh
 	instance.position = center
-	instance.set_meta(RadianceBVH.ALBEDO_META, tint)
+	instance.set_meta(RadianceWorld3D.ALBEDO_META, tint)
 	add_child(instance)

@@ -21,19 +21,20 @@ The project works in Godot 4.7 and 4.8. The scripts expect it at `/Applications/
 
 ## Measured results
 
-Thirty moving spells, camera panning at walking pace, 300 frames, Godot 4.8 on an Apple M2 Pro (16-core GPU) with Metal and VSync off:
+Thirty moving spells, camera panning at walking pace, 600 frames, Godot 4.8 on an Apple M2 Pro (16-core GPU) with Metal and VSync off:
 
 | Resolution | Average | Median frame | Slowest 1% |
 | --- | --- | --- | --- |
-| 1920 x 1080 | 104 FPS | 9.4 ms | 12.0 ms |
-| 2560 x 1440 | 69 FPS | 14.4 ms | 16.7 ms |
+| 1920 x 1080 | 119 FPS | 8.3 ms | 11.2 ms |
+| 2560 x 1440 | 90 FPS | 11.0 ms | 13.2 ms |
 
-Godot 4.7.2 is just as fast. At 1440p the same scene takes about 4 ms without the plugin. A full game leaves less room than this small test scene does.
+At 1440p the same scene takes about 4 ms without the plugin. A full game leaves less room than this small test scene does.
 
 The GPU tests check that:
 
-- total bounce light is within 15% of a brute-force traced reference (currently 6% above it);
-- a spell right behind a 15 cm wall adds less than 1% of its light to the far side (currently 0.00%).
+- total bounce light is within 15% of a brute-force traced reference (currently 3% above it);
+- a spell right behind a 15 cm wall adds less than 1% of its light to the far side (currently 0.00%);
+- the plugin stops working when no spell is lit, and starts again with the next one.
 
 ## License
 

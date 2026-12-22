@@ -9,6 +9,13 @@ global uniform sampler2D radiance_emitters : filter_nearest, repeat_disable;
 // Brightness of bounce light, or negative while the plugin is not running.
 global uniform float radiance_intensity;
 
+// The normal after bump mapping, which Godot itself applies only after fragment().
+vec3 radiance_mapped_normal(vec3 normal, vec3 tangent, vec3 binormal, vec3 map, float depth) {
+	vec2 tilt = map.xy * 2.0 - 1.0;
+	float up = sqrt(max(0.0, 1.0 - dot(tilt, tilt)));
+	return normalize(mix(normal, tangent * tilt.x + binormal * tilt.y + normal * up, depth));
+}
+
 // GGX highlight times the cosine term, without the light color.
 vec3 radiance_highlight(vec3 normal, vec3 view, vec3 light, vec3 base_reflectance, float roughness, float widening) {
 	vec3 middle = normalize(view + light);

@@ -56,6 +56,8 @@ func add_spell(place: Vector3, energy: float) -> RadianceEmitter3D:
 
 
 func draw_frames(count: int) -> void:
+	while world.is_preparing():
+		await process_frame
 	for frame: int in count:
 		await RenderingServer.frame_post_draw
 

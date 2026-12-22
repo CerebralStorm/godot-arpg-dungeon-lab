@@ -8,25 +8,37 @@ const BASE_DIRECTIONS := 32
 const FACES := 6
 const BYTES_PER_LIGHT := 8
 const GROUP_SIZE := 64
+const SMALLEST_BUFFER := 128
+## Must match common.glslinc.
+const VOXELS_PER_PROBE := 4
+## A changed level is written into the distance field over this many frames.
+const REFILL_FRAMES := 8
 const SHADERS: Dictionary[StringName, RDShaderFile] = {
+	&"fill": preload("shaders/fill_field.glsl"),
 	&"link": preload("shaders/link_probes.glsl"),
 	&"watch": preload("shaders/watch_emitters.glsl"),
 	&"trace": preload("shaders/trace_cascade.glsl"),
 	&"resolve": preload("shaders/resolve_bounce.glsl"),
 	&"screen": preload("shaders/light_screen.glsl"),
 }
+const FIELD_READERS: Array[StringName] = [&"link", &"watch", &"trace", &"screen"]
 
-enum Binding { FRAME, NODES, TRIANGLES, EMITTERS, LINKS, SEEN, RADIANCE, BOUNCE_BEFORE, BOUNCE_AFTER }
+enum Binding {
+	FRAME, NODES, TRIANGLES, EMITTERS, LINKS, SEEN, RADIANCE, BOUNCE_BEFORE, BOUNCE_AFTER,
+	SHAPE_NODES, PLACEMENTS,
+}
 
 var bounce_image: RID
 var visibility_image: RID
 var emitter_image: RID
+var _field_image: RID
 
 var _device := RenderingServer.get_rendering_device()
 var _shaders: Dictionary[StringName, RID] = {}
 var _pipelines: Dictionary[StringName, RID] = {}
 var _buffers: Dictionary[Binding, RID] = {}
 var _sampler: RID
+var _field_sampler: RID
 var _cascade_count: int
 var _node_count := 0
 var _turn := 0
@@ -39,20 +51,35 @@ func _init(cascade_count: int) -> void:
 		_shaders[key] = _device.shader_create_from_spirv(SHADERS[key].get_spirv())
 		_pipelines[key] = _device.compute_pipeline_create(_shaders[key])
 	_sampler = _device.sampler_create(RDSamplerState.new())
+	var smooth := RDSamplerState.new()
+	smooth.min_filter = RenderingDevice.SAMPLER_FILTER_LINEAR
+	smooth.mag_filter = RenderingDevice.SAMPLER_FILTER_LINEAR
+	smooth.repeat_u = RenderingDevice.SAMPLER_REPEAT_MODE_REPEAT
+	smooth.repeat_v = RenderingDevice.SAMPLER_REPEAT_MODE_REPEAT
+	smooth.repeat_w = RenderingDevice.SAMPLER_REPEAT_MODE_REPEAT
+	_field_sampler = _device.sampler_create(smooth)
+	var field := RDTextureFormat.new()
+	field.texture_type = RenderingDevice.TEXTURE_TYPE_3D
+	field.format = RenderingDevice.DATA_FORMAT_R8G8B8A8_UNORM
+	field.width = GRID.x * VOXELS_PER_PROBE
+	field.height = GRID.y * VOXELS_PER_PROBE
+	field.depth = GRID.z * VOXELS_PER_PROBE
+	field.usage_bits = RenderingDevice.TEXTURE_USAGE_SAMPLING_BIT | RenderingDevice.TEXTURE_USAGE_STORAGE_BIT
+	_field_image = _device.texture_create(field, RDTextureView.new())
 	var probes := 0
 	var rays := 0
 	for level: int in cascade_count:
 		probes += _probe_count(level)
 		rays += _ray_count(level)
 	var light_bytes := _probe_count(0) * FACES * BYTES_PER_LIGHT
-	_buffers[Binding.FRAME] = _device.uniform_buffer_create(36 * 4)
+	_buffers[Binding.FRAME] = _device.uniform_buffer_create(52 * 4)
 	_buffers[Binding.EMITTERS] = _storage(MAX_EMITTERS * RadianceEmitter3D.FLOATS_PER_EMITTER * 4)
 	_buffers[Binding.LINKS] = _storage(probes * 4)
 	_buffers[Binding.SEEN] = _storage(_probe_count(0) * 8)
 	_buffers[Binding.RADIANCE] = _storage(rays * BYTES_PER_LIGHT)
 	_buffers[Binding.BOUNCE_BEFORE] = _storage(light_bytes)
 	_buffers[Binding.BOUNCE_AFTER] = _storage(light_bytes)
-	set_geometry(PackedFloat32Array(), PackedFloat32Array())
+	set_geometry(null)
 	emitter_image = _image(
 		Vector2i(3, MAX_EMITTERS), RenderingDevice.DATA_FORMAT_R32G32B32A32_SFLOAT, false
 	)
@@ -63,7 +90,8 @@ func free_resources() -> void:
 		for rid: RID in group.values():
 			_device.free_rid(rid)
 	_device.free_rid(_sampler)
-	free_images([bounce_image, visibility_image, emitter_image])
+	_device.free_rid(_field_sampler)
+	free_images([bounce_image, visibility_image, emitter_image, _field_image])
 
 
 func free_images(images: Array[RID]) -> void:
@@ -72,10 +100,14 @@ func free_images(images: Array[RID]) -> void:
 			_device.free_rid(image)
 
 
-func set_geometry(nodes: PackedFloat32Array, triangles: PackedFloat32Array) -> void:
-	_node_count = nodes.size() / 8
-	_replace_storage(Binding.NODES, nodes, 32)
-	_replace_storage(Binding.TRIANGLES, triangles, 48)
+## Null means that nothing blocks light.
+func set_geometry(geometry: RadianceGeometry) -> void:
+	var nothing := PackedFloat32Array()
+	_node_count = geometry.nodes.size() / RadianceGeometry.FLOATS_PER_NODE if geometry else 0
+	_replace_storage(Binding.NODES, geometry.nodes if geometry else nothing)
+	_replace_storage(Binding.PLACEMENTS, geometry.placements if geometry else nothing)
+	_replace_storage(Binding.SHAPE_NODES, geometry.shape_nodes if geometry else nothing)
+	_replace_storage(Binding.TRIANGLES, geometry.triangles if geometry else nothing)
 
 
 func set_emitters(data: PackedFloat32Array) -> void:
@@ -102,10 +134,29 @@ func half_size() -> Vector2i:
 
 
 func set_frame(values: PackedFloat32Array) -> void:
-	values[31] = _node_count
+	values[47] = _node_count
 	values.append_array([half_size().x, half_size().y, _screen_size.x, _screen_size.y])
 	var bytes := values.to_byte_array()
 	_device.buffer_update(_buffers[Binding.FRAME], 0, bytes.size(), bytes)
+
+
+## Measures the voxels that just came into the volume, or all of them.
+func fill_field(everything: bool) -> void:
+	_fill_layers(0, GRID.z * VOXELS_PER_PROBE, everything)
+
+
+## Measures one part of the volume again after the level changed.
+func refill_field(part: int) -> void:
+	var layers := GRID.z * VOXELS_PER_PROBE / REFILL_FRAMES
+	_fill_layers(part * layers, layers, true)
+
+
+func _fill_layers(first: int, count: int, redo: bool) -> void:
+	var image: Array[RDUniform] = [_uniform(0, RenderingDevice.UNIFORM_TYPE_IMAGE, [_field_image])]
+	var list := _begin(&"fill", [first, int(redo), 0, 0])
+	_device.compute_list_bind_uniform_set(list, UniformSetCacheRD.get_cache(_shaders[&"fill"], 1, image), 1)
+	_device.compute_list_dispatch(list, GRID.x * VOXELS_PER_PROBE / 4, GRID.y * VOXELS_PER_PROBE / 4, count / 4)
+	_device.compute_list_end()
 
 
 func link_probes() -> void:
@@ -134,7 +185,7 @@ func light_screen(depth: RID) -> void:
 		_uniform(2, RenderingDevice.UNIFORM_TYPE_IMAGE, [visibility_image]),
 	]
 	var groups := (half_size() + Vector2i(7, 7)) / 8
-	var list := _begin(&"screen", 0)
+	var list := _begin(&"screen", [0, 0, 0, 0])
 	_device.compute_list_bind_uniform_set(
 		list, UniformSetCacheRD.get_cache(_shaders[&"screen"], 1, images), 1
 	)
@@ -144,13 +195,13 @@ func light_screen(depth: RID) -> void:
 
 
 func _dispatch(key: StringName, count: int, level: int) -> void:
-	var list := _begin(key, level)
+	var list := _begin(key, [level, 0, 0, 0])
 	_device.compute_list_dispatch(list, ceili(float(count) / GROUP_SIZE), 1, 1)
 	_device.compute_list_end()
 
 
-func _begin(key: StringName, level: int) -> int:
-	_device.capture_timestamp("Radiance %s %d" % [key, level])
+func _begin(key: StringName, settings: PackedInt32Array) -> int:
+	_device.capture_timestamp("Radiance %s %d" % [key, settings[0]])
 	var uniforms: Array[RDUniform] = []
 	for binding: Binding in _buffers:
 		var type := (
@@ -159,12 +210,17 @@ func _begin(key: StringName, level: int) -> int:
 			else RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER
 		)
 		uniforms.append(_uniform(binding, type, [_buffers[binding]]))
-	var constants := PackedInt32Array([level, 0, 0, 0]).to_byte_array()
+	var constants := settings.to_byte_array()
 	var list := _device.compute_list_begin()
 	_device.compute_list_bind_compute_pipeline(list, _pipelines[key])
 	_device.compute_list_bind_uniform_set(
 		list, UniformSetCacheRD.get_cache(_shaders[key], 0, uniforms), 0
 	)
+	if key in FIELD_READERS:
+		var field: Array[RDUniform] = [
+			_uniform(0, RenderingDevice.UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, [_field_sampler, _field_image])
+		]
+		_device.compute_list_bind_uniform_set(list, UniformSetCacheRD.get_cache(_shaders[key], 2, field), 2)
 	_device.compute_list_set_push_constant(list, constants, constants.size())
 	return list
 
@@ -184,12 +240,12 @@ func _storage(size: int) -> RID:
 	return _device.storage_buffer_create(size, zeros)
 
 
-func _replace_storage(binding: Binding, data: PackedFloat32Array, minimum_size: int) -> void:
+func _replace_storage(binding: Binding, data: PackedFloat32Array) -> void:
 	if _buffers.has(binding):
 		_device.free_rid(_buffers[binding])
 	var bytes := data.to_byte_array()
 	if bytes.is_empty():
-		bytes.resize(minimum_size)
+		bytes.resize(SMALLEST_BUFFER)
 	_buffers[binding] = _device.storage_buffer_create(bytes.size(), bytes)
 
 

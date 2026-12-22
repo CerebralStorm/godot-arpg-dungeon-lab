@@ -3,6 +3,7 @@
 // Notes which spells each cascade 0 probe can see, one bit per spell. Rays use the
 // probes around the point they hit instead of casting shadow rays of their own.
 #include "common.glslinc"
+#include "field.glslinc"
 #include "probe_buffers.glslinc"
 layout(local_size_x = 64) in;
 
@@ -16,7 +17,7 @@ void main() {
 	for (int i = 0; i < int(frame.moved.w) && !inside; ++i) {
 		vec3 target = nearest_emitter_point(emitters[i], position);
 		if (distance(position, target) >= emitters[i].end_range.w + frame.volume.w) continue;
-		if (!is_blocked(position, target)) bits[i >> 5] |= 1u << (i & 31);
+		if (!is_far_blocked(position, target)) bits[i >> 5] |= 1u << (i & 31);
 	}
 	seen[index] = bits;
 }

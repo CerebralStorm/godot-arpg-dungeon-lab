@@ -18,13 +18,19 @@ extends CompositorEffect
 ## Share of new bounce light mixed in each frame. Lower is steadier but slower.
 @export_range(0.05, 1.0, 0.01) var responsiveness := 0.25
 
+## Bounce light has died away this long after the last spell. Then all work stops.
+const FRAMES_TO_FADE := 90
+
 var _gpu: RadianceGPU
 var _gpu_cascade_count := 0
 var _mutex := Mutex.new()
 var _emitters := PackedFloat32Array()
-var _new_geometry: RadianceBVH
-var _geometry: RadianceBVH
+var _new_geometry: RadianceGeometry
+var _geometry: RadianceGeometry
 var _corner := Vector3i.MAX
+var _dark_frames := FRAMES_TO_FADE
+var _was_idle := true
+var _refill_part := RadianceGPU.REFILL_FRAMES
 var _published: Dictionary[StringName, Texture2DRD] = {}
 
 
@@ -40,19 +46,24 @@ func _notification(what: int) -> void:
 
 ## Negative until the first frame has produced something for materials to read.
 func active_intensity() -> float:
-	return intensity if enabled and not _published.is_empty() else -1.0
+	return intensity if enabled and not _published.is_empty() and not _is_idle() else -1.0
 
 
 func submit_emitters(data: PackedFloat32Array) -> void:
 	_mutex.lock()
 	_emitters = data
+	_dark_frames = _dark_frames + 1 if data.is_empty() else 0
 	_mutex.unlock()
 
 
-func submit_geometry(bvh: RadianceBVH) -> void:
+func submit_geometry(geometry: RadianceGeometry) -> void:
 	_mutex.lock()
-	_new_geometry = bvh
+	_new_geometry = geometry
 	_mutex.unlock()
+
+
+func _is_idle() -> bool:
+	return _dark_frames >= FRAMES_TO_FADE
 
 
 func _render_callback(_type: int, render_data: RenderData) -> void:
@@ -65,12 +76,18 @@ func _render_callback(_type: int, render_data: RenderData) -> void:
 	var emitters := _emitters
 	var new_geometry := _new_geometry
 	_new_geometry = null
+	var is_idle := _is_idle()
 	_mutex.unlock()
 
 	_prepare_gpu(size)
 	if new_geometry:
 		_geometry = new_geometry
-		_gpu.set_geometry(_geometry.nodes, _geometry.triangles)
+		_gpu.set_geometry(_geometry)
+	if new_geometry:
+		_refill_part = 0
+	if is_idle:
+		_was_idle = true
+		return
 	_gpu.set_emitters(emitters)
 
 	var camera := scene.get_cam_transform()
@@ -78,15 +95,28 @@ func _render_callback(_type: int, render_data: RenderData) -> void:
 	var corner := Vector3i((focus / probe_spacing).round()) - RadianceGPU.GRID / 2
 	var moved := corner - _corner if _corner != Vector3i.MAX else RadianceGPU.GRID
 	_corner = corner
-	var clip_to_world := (scene.get_view_projection(0) * Projection(camera.affine_inverse())).inverse()
+	var world_to_clip := scene.get_view_projection(0) * Projection(camera.affine_inverse())
 	var emitter_count := emitters.size() / RadianceEmitter3D.FLOATS_PER_EMITTER
-	_gpu.set_frame(_pack_frame(clip_to_world, corner, moved, emitter_count))
-	if new_geometry or moved != Vector3i.ZERO:
-		_gpu.link_probes()
+	_gpu.set_frame(_pack_frame(world_to_clip, corner, moved, emitter_count))
 	# After a single step the old light is close enough to blend away unseen.
 	var is_jump := moved.length_squared() > 3
-	_gpu.update_probes(new_geometry != null or is_jump)
+	_update_field(moved, is_jump)
+	if new_geometry or _was_idle or moved != Vector3i.ZERO:
+		_gpu.link_probes()
+	_gpu.update_probes(new_geometry != null or _was_idle or is_jump)
+	_was_idle = false
 	_gpu.light_screen(buffers.get_depth_texture())
+
+
+func _update_field(moved: Vector3i, is_jump: bool) -> void:
+	if is_jump:
+		_gpu.fill_field(true)
+		_refill_part = RadianceGPU.REFILL_FRAMES
+	elif moved != Vector3i.ZERO:
+		_gpu.fill_field(false)
+	if _refill_part < RadianceGPU.REFILL_FRAMES:
+		_gpu.refill_field(_refill_part)
+		_refill_part += 1
 
 
 func _prepare_gpu(size: Vector2i) -> void:
@@ -96,7 +126,7 @@ func _prepare_gpu(size: Vector2i) -> void:
 		_gpu_cascade_count = cascade_count
 		_corner = Vector3i.MAX
 		if _geometry:
-			_gpu.set_geometry(_geometry.nodes, _geometry.triangles)
+			_gpu.set_geometry(_geometry)
 		if outdated:
 			_free_later(outdated.free_resources)
 	var old_images: Array[RID] = [_gpu.bounce_image, _gpu.visibility_image]
@@ -128,11 +158,12 @@ func _free_later(release: Callable) -> void:
 
 
 func _pack_frame(
-	clip_to_world: Projection, corner: Vector3i, moved: Vector3i, emitter_count: int
+	world_to_clip: Projection, corner: Vector3i, moved: Vector3i, emitter_count: int
 ) -> PackedFloat32Array:
 	var values := PackedFloat32Array()
-	for column: Vector4 in [clip_to_world.x, clip_to_world.y, clip_to_world.z, clip_to_world.w]:
-		values.append_array([column.x, column.y, column.z, column.w])
+	for matrix: Projection in [world_to_clip.inverse(), world_to_clip]:
+		for column: Vector4 in [matrix.x, matrix.y, matrix.z, matrix.w]:
+			values.append_array([column.x, column.y, column.z, column.w])
 	var origin := Vector3(corner) * probe_spacing
 	var grid := RadianceGPU.GRID
 	values.append_array([

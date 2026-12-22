@@ -20,7 +20,7 @@ func _run() -> void:
 	var spell := add_spell(SPELL, ENERGY)
 	for box: MeshInstance3D in room.find_children("*", "MeshInstance3D", true, false):
 		_boxes.append(box.transform * box.mesh.get_aabb())
-		var tint: Color = box.get_meta(RadianceBVH.ALBEDO_META)
+		var tint: Color = box.get_meta(RadianceWorld3D.ALBEDO_META)
 		_albedos.append(tint.srgb_to_linear())
 	await draw_frames(30)
 	var measured_total := 0.0
