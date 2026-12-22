@@ -8,6 +8,7 @@ enum Shape { SPHERE, CAPSULE, BURST }
 const GROUP := &"radiance_emitters"
 ## Three RGBA texels: start and radius, end and range, light.
 const FLOATS_PER_EMITTER := 12
+const LIGHT_AT := 8
 
 @export var shape := Shape.SPHERE
 @export var color := Color(1.0, 0.45, 0.14)

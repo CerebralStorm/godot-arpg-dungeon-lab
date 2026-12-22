@@ -48,7 +48,7 @@ Up to 64 emitters light the scene at once. Beyond that, the ones nearest the cam
 | `bounce_falloff` | 0.2 | Extra light lost at every bounce |
 | `probe_spacing` | 0.5 m | Detail of bounce light. Also sets the lit area: 40 x 12 x 40 probes, or 20 x 6 x 20 m |
 | `focus_distance` | 14 m | How far ahead of the camera the lit area is centered. Use the distance to the player |
-| `responsiveness` | 0.25 | How quickly bounce light follows a change |
+| `responsiveness` | 0.25 | How quickly bounce light follows a moving spell. Flashes such as lightning always show at once |
 
 ## How it works
 

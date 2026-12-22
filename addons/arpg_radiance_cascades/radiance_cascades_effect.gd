@@ -20,11 +20,14 @@ extends CompositorEffect
 @export_range(0.25, 2.0, 0.05) var probe_spacing := 0.5
 ## Where the lit area is centered, in meters ahead of the camera.
 @export_range(0.0, 60.0, 0.5) var focus_distance := 14.0
-## Share of new bounce light mixed in each frame. Lower is steadier but slower.
+## Share of new bounce light mixed in each frame. Lower is steadier but slower. Flashes such
+## as lightning always show at once.
 @export_range(0.05, 1.0, 0.01) var responsiveness := 0.25
 
 ## Bounce light has died away this long after the last spell. Then all work stops.
 const FRAMES_TO_FADE := 90
+## Share of a flash that is left a frame later. It takes a few frames to reach every ray.
+const FLASH_KEPT := 0.9
 
 var _gpu: RadianceGPU
 var _gpu_cascade_count := 0
@@ -34,6 +37,8 @@ var _new_geometry: RadianceGeometry
 var _geometry: RadianceGeometry
 var _corner := Vector3i.MAX
 var _dark_frames := FRAMES_TO_FADE
+var _glow := 0.0
+var _flash := 0.0
 var _was_idle := true
 var _is_screen_usable := false
 var _last_world_to_clip := Projection()
@@ -97,6 +102,7 @@ func _render_callback(_type: int, render_data: RenderData) -> void:
 		_is_screen_usable = false
 		return
 	_gpu.set_emitters(emitters)
+	_update_flash(emitters)
 
 	var camera := scene.get_cam_transform()
 	var focus := camera.origin - camera.basis.z * focus_distance
@@ -133,6 +139,17 @@ func _update_field(moved: Vector3i, is_jump: bool) -> bool:
 	_gpu.refill_field(_refill_part)
 	_refill_part += 1
 	return _refill_part == RadianceGPU.REFILL_FRAMES
+
+
+## Notices when the spells together become much brighter or darker. Moving them does not count.
+func _update_flash(emitters: PackedFloat32Array) -> void:
+	var glow := 0.0
+	for index: int in range(0, emitters.size(), RadianceEmitter3D.FLOATS_PER_EMITTER):
+		var light := index + RadianceEmitter3D.LIGHT_AT
+		glow += emitters[light] + emitters[light + 1] + emitters[light + 2]
+	var change := absf(glow - _glow) / maxf(maxf(glow, _glow), 0.0001)
+	_flash = maxf(change, _flash * FLASH_KEPT)
+	_glow = glow
 
 
 func _prepare_gpu(size: Vector2i) -> void:
@@ -186,7 +203,7 @@ func _pack_frame(
 		origin.x, origin.y, origin.z, probe_spacing,
 		grid.x, grid.y, grid.z, cascade_count,
 		moved.x, moved.y, moved.z, emitter_count,
-		1.0 - bounce_falloff, responsiveness, max_distance, 0.0,
+		1.0 - bounce_falloff, lerpf(responsiveness, 1.0, _flash), max_distance, 0.0,
 	])
 	_add_matrix(values, _last_world_to_clip)
 	values.append_array([
