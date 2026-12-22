@@ -67,11 +67,12 @@ Up to 64 emitters light the scene at once. Beyond that, the ones nearest the cam
 - Scene light is only known where the camera has looked. A lit wall that leaves the picture is remembered while it stays within about 10 m of the view's center, at 77% of its glow in the test. One that was never on screen adds nothing, and a lamp that goes out off screen keeps glowing until the camera looks there again.
 - Light from spells bounces off screen in one color per mesh: the `radiance_albedo` metadata (a `Color`), or else the albedo of its `StandardMaterial3D`, or else gray.
 - Call `rebuild_geometry()` after changing the level. It simplifies each new mesh once, in the background, and the old lighting stays until all are ready. `is_preparing()` tells when that is.
+- On Godot 4.8, new meshes are copied from the GPU without holding up a frame. Godot 4.7 has no way to do that, so there each new mesh makes one frame wait for the GPU. So does a compressed mesh with several surfaces on either version. Load those behind a loading screen.
 - With only a few spells, an ordinary `OmniLight3D` with shadows is cheaper and can look much the same outdoors. Compare both in your own level first.
 - Transparent materials are not supported, since light is worked out for the opaque surface behind them.
 - Contact shadows are a guess from the depth image, so very thin things may cast none.
 - The first launch on a computer compiles the shaders, which can stall for a few seconds. Add the effect while a loading screen is up, and call `RadianceMaterial.prepare_all()` there if `from_standard()` is used later. Later launches are quick.
 - Where spells of different colors shine on a bumpy surface from opposite sides, the bumps show their average direction.
-- Tested with Godot 4.7.2 and 4.8 on an Apple M2 Pro, with Metal and with Vulkan through MoltenVK. Not yet tested on Windows.
+- Tested with Godot 4.7.2 and 4.8 on an Apple M2 Pro, with Metal and with Vulkan through MoltenVK. An earlier version was also timed with Godot 4.8 on an Apple M2 Max and on Windows with a GeForce RTX 5060 laptop.
 
 MIT license, see [LICENSE](LICENSE).

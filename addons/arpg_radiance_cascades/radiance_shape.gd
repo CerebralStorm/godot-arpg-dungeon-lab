@@ -11,22 +11,26 @@ var nodes := PackedFloat32Array()
 ## Per triangle: corner, first edge, second edge, each padded to four floats.
 var triangles := PackedFloat32Array()
 
-var _surfaces: Array[Array] = []
+var _surfaces: Array[RadianceSurface] = []
 
 
-## Only reads the mesh, which must happen on the main thread. Then call prepare().
+## Only starts reading the mesh, which must happen on the main thread. Call prepare() once is_read().
 func _init(mesh: Mesh) -> void:
 	for surface: int in mesh.get_surface_count():
 		# Leaves on see-through cards would block light as solid cards.
 		if not RadianceMaterial.is_cutout(mesh.surface_get_material(surface)):
-			_surfaces.append(mesh.surface_get_arrays(surface))
+			_surfaces.append(RadianceSurface.new(mesh, surface))
+
+
+func is_read() -> bool:
+	return _surfaces.all(func(surface: RadianceSurface) -> bool: return surface.is_read())
 
 
 ## Does the slow part. Runs on any thread.
 func prepare() -> void:
 	var corners := PackedVector3Array()
-	for arrays: Array in _surfaces:
-		corners.append_array(_simplified_corners(arrays))
+	for surface: RadianceSurface in _surfaces:
+		corners.append_array(_simplified_corners(surface.arrays()))
 	_surfaces.clear()
 	var boxes: Array[AABB] = []
 	for index: int in range(0, corners.size(), 3):

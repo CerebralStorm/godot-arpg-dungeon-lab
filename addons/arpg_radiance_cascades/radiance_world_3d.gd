@@ -16,7 +16,10 @@ const DEFAULT_ALBEDO := Color(0.35, 0.35, 0.35)
 var _placed: Array[RadianceGeometry.Placement] = []
 var _shapes: Dictionary[Mesh, RadianceShape] = {}
 var _waiting: Array[Mesh] = []
+var _reading: Array[RadianceShape] = []
+## Running worker tasks, each with the shape it prepares, or null when it packs the level.
 var _tasks: Dictionary[int, RadianceShape] = {}
+var _is_outdated := false
 
 
 func _ready() -> void:
@@ -39,19 +42,19 @@ func _exit_tree() -> void:
 ## Call after the level changes. New meshes are prepared in the background, and the
 ## change takes effect once all of them are ready. Meshes seen before cost nothing.
 func rebuild_geometry() -> void:
-	_placed.clear()
+	# A worker may still be packing the old list.
+	_placed = []
 	for node: Node in geometry_root.find_children("*", "GeometryInstance3D", true, false):
 		var instance := node as GeometryInstance3D
 		if _blocks_light(instance):
 			_place(instance)
 	_queue_shapes()
-	if not is_preparing():
-		_submit()
+	_is_outdated = true
 
 
-## True while new meshes are being prepared, for example to hold a loading screen.
+## True while a change to the level is being prepared, for example to hold a loading screen.
 func is_preparing() -> bool:
-	return not _waiting.is_empty() or not _tasks.is_empty()
+	return _is_outdated or not _tasks.is_empty()
 
 
 func _blocks_light(instance: GeometryInstance3D) -> bool:
@@ -103,22 +106,26 @@ func _queue_shapes() -> void:
 			_waiting.append(mesh)
 
 
-## Reads one mesh per frame, which only the main thread may do, and hands it to a worker.
+## Starts reading one mesh per frame, which only the main thread may do. Workers do the rest.
 func _prepare_next() -> void:
 	if not _waiting.is_empty():
 		var mesh: Mesh = _waiting.pop_back()
 		_shapes[mesh] = RadianceShape.new(mesh)
-		_tasks[WorkerThreadPool.add_task(_shapes[mesh].prepare)] = _shapes[mesh]
+		_reading.append(_shapes[mesh])
+	for shape: RadianceShape in _reading.filter(func(shape: RadianceShape) -> bool: return shape.is_read()):
+		_reading.erase(shape)
+		_tasks[WorkerThreadPool.add_task(shape.prepare)] = shape
 	for task: int in _tasks.keys():
 		if WorkerThreadPool.is_task_completed(task):
 			WorkerThreadPool.wait_for_task_completion(task)
 			_tasks.erase(task)
-	if not is_preparing():
-		_submit()
+	if _is_outdated and _waiting.is_empty() and _reading.is_empty() and _tasks.is_empty():
+		_is_outdated = false
+		_tasks[WorkerThreadPool.add_task(_submit.bind(_placed, _shapes.duplicate()))] = null
 
 
-func _submit() -> void:
-	effect.submit_geometry(RadianceGeometry.new(_placed, _shapes))
+func _submit(placed: Array[RadianceGeometry.Placement], shapes: Dictionary[Mesh, RadianceShape]) -> void:
+	effect.submit_geometry(RadianceGeometry.new(placed, shapes))
 
 
 func _pack_emitters() -> PackedFloat32Array:
