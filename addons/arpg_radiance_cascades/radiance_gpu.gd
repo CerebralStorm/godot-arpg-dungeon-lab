@@ -145,7 +145,8 @@ func fill_field(everything: bool) -> void:
 	_fill_layers(0, GRID.z * VOXELS_PER_PROBE, everything)
 
 
-## Measures one part of the volume again after the level changed.
+## Measures one part of the field again after the level changed. The parts keep their
+## place in the world while the volume moves, so together they miss nothing.
 func refill_field(part: int) -> void:
 	var layers := GRID.z * VOXELS_PER_PROBE / REFILL_FRAMES
 	_fill_layers(part * layers, layers, true)

@@ -32,8 +32,9 @@ At 1440p the same scene takes about 4 ms without the plugin. A full game leaves 
 
 The GPU tests check that:
 
-- total bounce light is within 15% of a brute-force traced reference (currently 3% above it);
+- total bounce light is within 15% of a brute-force traced reference (currently 14% above it);
 - a spell right behind a 15 cm wall adds less than 1% of its light to the far side (currently 0.00%);
+- walling up a doorway while the camera moves gives the same light as a level that always had that wall;
 - the plugin stops working when no spell is lit, and starts again with the next one.
 
 ## License

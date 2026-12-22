@@ -83,7 +83,6 @@ func _render_callback(_type: int, render_data: RenderData) -> void:
 	if new_geometry:
 		_geometry = new_geometry
 		_gpu.set_geometry(_geometry)
-	if new_geometry:
 		_refill_part = 0
 	if is_idle:
 		_was_idle = true
@@ -100,23 +99,26 @@ func _render_callback(_type: int, render_data: RenderData) -> void:
 	_gpu.set_frame(_pack_frame(world_to_clip, corner, moved, emitter_count))
 	# After a single step the old light is close enough to blend away unseen.
 	var is_jump := moved.length_squared() > 3
-	_update_field(moved, is_jump)
-	if new_geometry or _was_idle or moved != Vector3i.ZERO:
+	var is_refilled := _update_field(moved, is_jump)
+	if is_refilled or _was_idle or moved != Vector3i.ZERO:
 		_gpu.link_probes()
-	_gpu.update_probes(new_geometry != null or _was_idle or is_jump)
+	_gpu.update_probes(is_refilled or _was_idle or is_jump)
 	_was_idle = false
 	_gpu.light_screen(buffers.get_depth_texture())
 
 
-func _update_field(moved: Vector3i, is_jump: bool) -> void:
+## Returns true once a changed level is completely in the field.
+func _update_field(moved: Vector3i, is_jump: bool) -> bool:
 	if is_jump:
 		_gpu.fill_field(true)
 		_refill_part = RadianceGPU.REFILL_FRAMES
 	elif moved != Vector3i.ZERO:
 		_gpu.fill_field(false)
-	if _refill_part < RadianceGPU.REFILL_FRAMES:
-		_gpu.refill_field(_refill_part)
-		_refill_part += 1
+	if _refill_part == RadianceGPU.REFILL_FRAMES:
+		return false
+	_gpu.refill_field(_refill_part)
+	_refill_part += 1
+	return _refill_part == RadianceGPU.REFILL_FRAMES
 
 
 func _prepare_gpu(size: Vector2i) -> void:

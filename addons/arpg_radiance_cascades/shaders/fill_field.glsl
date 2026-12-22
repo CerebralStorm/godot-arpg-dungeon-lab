@@ -6,7 +6,7 @@
 layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
 layout(set = 1, binding = 0, rgba8) uniform writeonly image3D field_image;
 
-// First layer to look at, and whether to redo voxels that were already known.
+// First image layer to look at, and whether to redo voxels that were already known.
 layout(push_constant, std430) uniform Pass { ivec4 layer_redo; } pass_data;
 
 float box_distance(Node box, vec3 point) {
@@ -59,8 +59,10 @@ void search_shape(int index, vec3 point, inout float nearest, inout int nearest_
 
 void main() {
 	ivec3 size = ivec3(frame.grid.xyz) * VOXELS_PER_PROBE;
-	ivec3 voxel = ivec3(gl_GlobalInvocationID) + ivec3(0, 0, pass_data.layer_redo.x);
-	if (any(greaterThanEqual(voxel, size))) return;
+	// The image wraps around, so voxels keep their place while the volume moves.
+	ivec3 texel = ivec3(gl_GlobalInvocationID) + ivec3(0, 0, pass_data.layer_redo.x);
+	ivec3 corner = ivec3(round(frame.volume.xyz / frame.volume.w)) * VOXELS_PER_PROBE;
+	ivec3 voxel = ((texel - corner) % size + size) % size;
 	ivec3 before = voxel + ivec3(frame.moved.xyz) * VOXELS_PER_PROBE;
 	bool known = all(greaterThanEqual(before, ivec3(0))) && all(lessThan(before, size));
 	if (known && pass_data.layer_redo.y == 0) return;
@@ -79,8 +81,5 @@ void main() {
 		node++;
 	}
 	vec3 albedo = nearest_placement < 0 ? vec3(0.0) : placements[nearest_placement].albedo.rgb;
-	// The image wraps around, so voxels keep their place while the volume moves.
-	ivec3 corner = ivec3(round(frame.volume.xyz / frame.volume.w)) * VOXELS_PER_PROBE;
-	ivec3 texel = ((corner + voxel) % size + size) % size;
 	imageStore(field_image, texel, vec4(albedo, nearest / FIELD_REACH));
 }

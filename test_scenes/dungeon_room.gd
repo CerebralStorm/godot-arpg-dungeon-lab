@@ -26,6 +26,10 @@ func _enter_tree() -> void:
 	_add_box(Vector3(4.6, 0.55, 4.8), Vector3(1.4, 0.3, 0.8), GRAY)
 
 
+func add_wall(center: Vector3, size: Vector3) -> void:
+	_add_box(center, size, GRAY)
+
+
 ## Slabs one meter square, each sunk or raised a little.
 func _add_floor() -> void:
 	var random := RandomNumberGenerator.new()
