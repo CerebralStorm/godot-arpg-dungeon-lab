@@ -15,13 +15,14 @@ Real-time global illumination for top-down games in Godot 4 Forward+. Spells cas
 
 void fragment() {
 	// ALBEDO, NORMAL, ROUGHNESS, METALLIC and AO are set here.
-	AO *= radiance_openness(FRAGCOORD.xy, VERTEX);
+	float occlusion = AO;
 	EMISSION += radiance_light(FRAGCOORD.xy, VERTEX, NORMAL, VIEW, INV_VIEW_MATRIX,
-			ALBEDO, ROUGHNESS, METALLIC, AO);
+			ALBEDO, ROUGHNESS, METALLIC, occlusion);
+	AO = occlusion;
 }
 ```
 
-The light is added on top of the game's own, so existing lights and ambient color stay as they are. For a `StandardMaterial3D`, use the copy that `RadianceMaterial.from_standard(material)` returns. It keeps color, cut-out alpha, normal map, backlight, culling, UV1 and plain roughness, metallic and specular values, and leaves out the rest.
+The light is added on top of the game's own, so existing lights stay as they are. Ambient light gets darker in enclosed places, so Godot's SSAO can usually be turned off, which wins back part of the cost. For a `StandardMaterial3D`, use the copy that `RadianceMaterial.from_standard(material)` returns. It keeps color, cut-out alpha, normal map, backlight, culling, UV1 and plain roughness, metallic and specular values, and leaves out the rest.
 
 Put the `#include` above the material's own uniforms. Below them, a uniform with a common name such as `roughness` stops the shader from compiling. Godot applies `NORMAL_MAP` only after `fragment()`, so a material that uses one should pass `radiance_mapped_normal(NORMAL, TANGENT, BINORMAL, NORMAL_MAP, NORMAL_MAP_DEPTH)` as its normal, or spell light will look flat.
 
@@ -68,7 +69,8 @@ Up to 64 emitters light the scene at once. Beyond that, the ones nearest the cam
 - Call `rebuild_geometry()` after changing the level. It simplifies each new mesh once, in the background, and the old lighting stays until all are ready. `is_preparing()` tells when that is.
 - With only a few spells, an ordinary `OmniLight3D` with shadows is cheaper and can look much the same outdoors. Compare both in your own level first.
 - Transparent materials are not supported, since light is worked out for the opaque surface behind them.
-- Contact shadows are a guess from the depth image. Beside tall objects they can show a faint dotted pattern.
+- Contact shadows are a guess from the depth image, so very thin things may cast none.
+- The first launch on a computer compiles the shaders, which can stall for a few seconds. Add the effect while a loading screen is up. Later launches are quick.
 - Where spells of different colors shine on a bumpy surface from opposite sides, the bumps show their average direction.
 - Tested with Godot 4.7.2 and 4.8 on an Apple M2 Pro, with Metal and with Vulkan through MoltenVK. Not yet tested on Windows.
 

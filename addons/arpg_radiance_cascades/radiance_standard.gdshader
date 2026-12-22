@@ -32,7 +32,8 @@ void fragment() {
 	NORMAL_MAP = texture(normal_texture, place).rgb;
 	NORMAL_MAP_DEPTH = normal_scale;
 	vec3 normal = radiance_mapped_normal(NORMAL, TANGENT, BINORMAL, NORMAL_MAP, NORMAL_MAP_DEPTH);
-	AO *= radiance_openness(FRAGCOORD.xy, VERTEX);
+	float occlusion = 1.0;
 	EMISSION += radiance_light(FRAGCOORD.xy, VERTEX, normal, VIEW, INV_VIEW_MATRIX,
-			ALBEDO, ROUGHNESS, METALLIC, AO);
+			ALBEDO, ROUGHNESS, METALLIC, occlusion);
+	AO = occlusion;
 }

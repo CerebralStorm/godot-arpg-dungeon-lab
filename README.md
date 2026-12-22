@@ -27,8 +27,8 @@ Thirty moving spells, camera panning at walking pace, 600 frames, Godot 4.8 on a
 
 | Resolution | Average | Median frame | Slowest 1% |
 | --- | --- | --- | --- |
-| 1920 x 1080 | 140 FPS | 6.9 ms | 10.8 ms |
-| 2560 x 1440 | 99 FPS | 10.0 ms | 12.1 ms |
+| 1920 x 1080 | 151 FPS | 6.4 ms | 9.0 ms |
+| 2560 x 1440 | 98 FPS | 10.1 ms | 12.3 ms |
 
 The plugin's own GPU work is about 3.1 ms of that at 1080p. At 1440p the same scene takes about 4 ms without the plugin. A full game leaves less room than this small test scene does.
 

@@ -10,7 +10,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 // Shadows this close, in meters, come from the depth image. It holds everything on
 // screen in full detail, characters included.
 #define CONTACT_DISTANCE 0.35
-#define CONTACT_STEPS 8
+#define CONTACT_STEPS 10
 // The depth image does not say how thick things are. Leaves should not shade like walls.
 #define ASSUMED_THICKNESS 0.12
 // Spells that add less than this share of the light at a pixel get no shadow ray there.
@@ -84,6 +84,7 @@ float contact_share(vec3 start, vec3 target) {
 	vec3 offset = target - start;
 	vec3 stride = offset * min(CONTACT_DISTANCE / max(length(offset), 1e-4), 0.5) / float(CONTACT_STEPS);
 	float share = 1.0;
+	float blocked_before = 0.0;
 	for (int i = 1; i <= CONTACT_STEPS; ++i) {
 		vec4 clip = frame.world_to_clip * vec4(start + stride * float(i), 1.0);
 		vec2 place = clip.xy / clip.w * 0.5 + 0.5;
@@ -92,7 +93,9 @@ float contact_share(vec3 start, vec3 target) {
 		// Fades in and out again with depth, since either limit is only a guess.
 		float blocked = smoothstep(0.25 * SURFACE_GAP, SURFACE_GAP, behind)
 				* (1.0 - smoothstep(0.3 * ASSUMED_THICKNESS, ASSUMED_THICKNESS, behind));
-		share = min(share, 1.0 - blocked);
+		// A single step behind the edge of something tall is chance, and would show as dots.
+		share = min(share, 1.0 - min(blocked, blocked_before));
+		blocked_before = blocked;
 	}
 	return share;
 }
