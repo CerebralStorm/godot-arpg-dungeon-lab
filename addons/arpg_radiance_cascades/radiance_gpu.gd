@@ -29,6 +29,7 @@ var _buffers: Dictionary[Binding, RID] = {}
 var _sampler: RID
 var _cascade_count: int
 var _node_count := 0
+var _turn := 0
 var _screen_size := Vector2i.ZERO
 
 
@@ -112,13 +113,17 @@ func link_probes() -> void:
 		_dispatch(&"link", _probe_count(level), level)
 
 
-func update_probes() -> void:
+## Cascades take turns, so each frame traces half of them. Light needs a few frames
+## to pass through all of them. `all_cascades` catches up after a jump.
+func update_probes(all_cascades: bool) -> void:
+	_turn = 1 - _turn
 	var before := _buffers[Binding.BOUNCE_AFTER]
 	_buffers[Binding.BOUNCE_AFTER] = _buffers[Binding.BOUNCE_BEFORE]
 	_buffers[Binding.BOUNCE_BEFORE] = before
 	_dispatch(&"watch", _probe_count(0), 0)
 	for level: int in range(_cascade_count - 1, -1, -1):
-		_dispatch(&"trace", _ray_count(level), level)
+		if all_cascades or level % 2 == _turn:
+			_dispatch(&"trace", _ray_count(level), level)
 	_dispatch(&"resolve", _probe_count(0), 0)
 
 
@@ -135,6 +140,7 @@ func light_screen(depth: RID) -> void:
 	)
 	_device.compute_list_dispatch(list, groups.x, groups.y, 1)
 	_device.compute_list_end()
+	_device.capture_timestamp("Radiance end")
 
 
 func _dispatch(key: StringName, count: int, level: int) -> void:

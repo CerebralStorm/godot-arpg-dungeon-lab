@@ -83,7 +83,9 @@ func _render_callback(_type: int, render_data: RenderData) -> void:
 	_gpu.set_frame(_pack_frame(clip_to_world, corner, moved, emitter_count))
 	if new_geometry or moved != Vector3i.ZERO:
 		_gpu.link_probes()
-	_gpu.update_probes()
+	# After a single step the old light is close enough to blend away unseen.
+	var is_jump := moved.length_squared() > 3
+	_gpu.update_probes(new_geometry != null or is_jump)
 	_gpu.light_screen(buffers.get_depth_texture())
 
 

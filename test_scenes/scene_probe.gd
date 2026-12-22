@@ -3,10 +3,13 @@ extends Node
 ## Drives a test scene from the command line, after "--":
 ##   --capture      saves every camera at every shot time, then quits.
 ##   --benchmark=N  measures N frames with VSync off, logs the result, then quits.
+##                  The camera pans at walking pace, so the light volume has to move too.
 ## With neither argument the scene simply plays.
 
 const OUTPUT_DIR := "res://debug_captures"
 const WARM_UP_FRAMES := 90
+const PAN_WIDTH := 3.0
+const WALKING_SPEED := 4.0
 
 @export var cameras: Array[Camera3D] = []
 ## Seconds of scene time, in ascending order.
@@ -55,7 +58,9 @@ func _benchmark(frame_count: int) -> void:
 	var intervals := PackedFloat64Array()
 	var gpu_passes: Dictionary[String, float] = {}
 	var previous := Time.get_ticks_usec()
+	var home := cameras[0].position
 	for frame: int in frame_count:
+		cameras[0].position.x = home.x + pingpong(_elapsed * WALKING_SPEED, PAN_WIDTH)
 		await RenderingServer.frame_post_draw
 		var now := Time.get_ticks_usec()
 		intervals.append((now - previous) / 1000.0)

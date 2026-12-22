@@ -2,6 +2,8 @@
 #version 450
 // For every second pixel: bounce light from the probes that pixel can see, and one
 // bit per spell telling the material shader whether that spell reaches it.
+// Both first list the rays they need and then trace them. GPU threads run in lockstep,
+// so a pixel that skipped a ray in the middle of the loop would only wait for the others.
 #include "common.glslinc"
 #include "probe_buffers.glslinc"
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -38,35 +40,48 @@ vec3 bounce_at(vec3 position, vec3 normal) {
 	ivec3 corner;
 	vec3 blend;
 	surrounding_probes(position, 0, corner, blend);
-	vec3 squared = normal * normal;
-	vec3 total = vec3(0.0);
-	float total_weight = 0.0;
+	float weights[8];
+	uint wanted = 0u;
 	for (int i = 0; i < 8; ++i) {
 		ivec3 offset = corner_offset(i);
 		ivec3 probe = corner + offset;
+		// Skips probes that barely count, faded so none of them pops in or out.
+		float weight = corner_weight(offset, blend) * in_front(probe_position(probe, 0), position, normal);
+		weights[i] = max(weight - 0.04, 0.0);
+		if (weights[i] > 0.0 && (links[probe_index(probe, grid)] & INSIDE_WALL) == 0u) wanted |= 1u << i;
+	}
+	vec3 squared = normal * normal;
+	vec3 total = vec3(0.0);
+	float total_weight = 0.0;
+	for (; wanted != 0u; wanted &= wanted - 1u) {
+		int i = int(findLSB(wanted));
+		ivec3 probe = corner + corner_offset(i);
+		if (is_blocked(position + normal * 0.03, probe_position(probe, 0))) continue;
 		int index = probe_index(probe, grid);
-		vec3 probe_place = probe_position(probe, 0);
-		float weight = corner_weight(offset, blend) * in_front(probe_place, position, normal);
-		if (weight < 0.01 || (links[index] & INSIDE_WALL) != 0u) continue;
-		if (is_blocked(position + normal * 0.03, probe_place)) continue;
 		for (int axis = 0; axis < 3; ++axis) {
 			int face = axis * 2 + int(normal[axis] < 0.0);
-			total += unpack_light(bounce_after[index * FACES + face]).rgb * squared[axis] * weight;
+			total += unpack_light(bounce_after[index * FACES + face]).rgb * squared[axis] * weights[i];
 		}
-		total_weight += weight;
+		total_weight += weights[i];
 	}
 	return total_weight > 1e-4 ? total / total_weight * edge_fade : vec3(0.0);
 }
 
-uvec4 visible_emitters(vec3 position, vec3 normal) {
+// Each texel tests every second spell, in a checkerboard that the material fills in.
+uvec4 visible_emitters(vec3 position, vec3 normal, ivec2 texel) {
+	uvec2 wanted = uvec2(0u);
+	for (int i = (texel.x + texel.y) & 1; i < int(frame.moved.w); i += 2) {
+		vec3 offset = nearest_emitter_point(emitters[i], position) - position;
+		bool faces_away = dot(offset, normal) < -emitters[i].start_radius.w;
+		if (!faces_away && length(offset) < emitters[i].end_range.w) wanted[i >> 5] |= 1u << (i & 31);
+	}
 	uvec4 bits = uvec4(0u);
-	for (int i = 0; i < int(frame.moved.w); ++i) {
-		Emitter emitter = emitters[i];
-		vec3 offset = nearest_emitter_point(emitter, position) - position;
-		float reach = length(offset);
-		float radius = emitter.start_radius.w;
-		if (reach >= emitter.end_range.w || dot(offset, normal) < -radius) continue;
-		vec3 target = position + offset * max(1.0 - radius / max(reach, 1e-4), 0.0);
+	while ((wanted.x | wanted.y) != 0u) {
+		int word = wanted.x != 0u ? 0 : 1;
+		int i = word * 32 + int(findLSB(wanted[word]));
+		wanted[word] &= wanted[word] - 1u;
+		vec3 offset = nearest_emitter_point(emitters[i], position) - position;
+		vec3 target = position + offset * max(1.0 - emitters[i].start_radius.w / max(length(offset), 1e-4), 0.0);
 		if (!is_blocked(position + normal * 0.03, target)) bits[i >> 4] |= 1u << (i & 15);
 	}
 	return bits;
@@ -85,5 +100,5 @@ void main() {
 	vec3 normal = flat_normal(pixel, surface);
 	vec3 bounce = bounce_at(surface.xyz, normal);
 	imageStore(bounce_image, texel, vec4(bounce, surface.w));
-	imageStore(visibility_image, texel, vec4(visible_emitters(surface.xyz, normal)) / 65535.0);
+	imageStore(visibility_image, texel, vec4(visible_emitters(surface.xyz, normal, texel)) / 65535.0);
 }

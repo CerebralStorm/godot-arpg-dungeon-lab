@@ -1,0 +1,62 @@
+# ARPG Radiance Cascades
+
+Real-time spell lighting for top-down games in Godot 4 Forward+. Spells cast shadows, and their light bounces off walls and floors.
+
+## Set up
+
+1. Copy this folder to `addons/arpg_radiance_cascades` and enable the plugin in Project Settings > Plugins. That adds four `radiance_` shader globals. Restart the editor if shaders report them missing.
+2. Create a `RadianceCascadesEffect` resource, save it, and add it to the `Compositor` of your camera or `WorldEnvironment`.
+3. Add a `RadianceWorld3D` node to the level. Give it the same effect resource and the node that holds the level's static meshes.
+4. Add a `RadianceEmitter3D` to each spell. Move it, fade its `energy` and free it like any other node.
+5. Add the light to every material that should receive it, after it sets its surface values:
+
+```glsl
+#include "res://addons/arpg_radiance_cascades/radiance.gdshaderinc"
+
+void fragment() {
+	// ALBEDO, NORMAL, ROUGHNESS and METALLIC are set here.
+	EMISSION += radiance_light(FRAGCOORD.xy, VERTEX, NORMAL, VIEW, INV_VIEW_MATRIX,
+			ALBEDO, ROUGHNESS, METALLIC, AO);
+}
+```
+
+The light is added on top of the game's own, so existing lights and ambient color stay as they are. A `StandardMaterial3D` must be converted to a shader first.
+
+## Emitters
+
+| Shape | Use |
+| --- | --- |
+| Sphere | Projectiles and orbs |
+| Capsule | Beams and blades, along local Y |
+| Burst | Explosions. Grows and fades by itself; `restart_burst()` plays it again |
+
+Up to 64 emitters light the scene at once. Beyond that, the ones nearest the camera win.
+
+## Effect settings
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `intensity` | 1.0 | Brightness of bounce light only |
+| `max_distance` | 16 m | Longest bounce |
+| `cascade_count` | 4 | Each one more doubles the reach of bounce light, at a cost |
+| `bounce_falloff` | 0.2 | Extra light lost at every bounce |
+| `probe_spacing` | 0.5 m | Detail of bounce light. Also sets the lit area: 40 x 12 x 40 probes, or 20 x 6 x 20 m |
+| `focus_distance` | 14 m | How far ahead of the camera the lit area is centered. Use the distance to the player |
+| `responsiveness` | 0.25 | How quickly bounce light follows a change |
+
+## How it works
+
+- **Spell light** is computed per pixel in the material. A half resolution pass traces a shadow ray from each pixel toward the spells in range.
+- **Bounce light** comes from probes in four radiance cascades. Coarser cascades have fewer probes but more and longer rays. All keep full detail in height, because game levels are wide and low, and all but the finest skip steep upward rays.
+- **Leaks** are stopped by rays, not guesses: a probe lights a pixel, or passes light to another probe, only if nothing stands between them.
+
+## Limits
+
+- Only static `MeshInstance3D` geometry blocks and bounces light. Moving characters receive light but cast no shadow from it, and `MultiMesh` instances are ignored.
+- Light bounces in one color per mesh: the `radiance_albedo` metadata (a `Color`), or else the albedo of its `StandardMaterial3D`, or else gray.
+- Call `rebuild_geometry()` after changing the level. It runs on the CPU and stalls the game: about 0.5 s for 11,500 triangles and 2.4 s for 46,000. Point it at simplified meshes if the level is detailed.
+- Transparent materials are not supported, since light is worked out for the opaque surface behind them.
+- Fine contact shadows look slightly stepped, because shadows are traced at half resolution.
+- Tested with Godot 4.7.2 on an Apple M2 Pro, with Metal and with Vulkan through MoltenVK. Not yet tested on Windows or Godot 4.8.
+
+MIT license, see [LICENSE](LICENSE).

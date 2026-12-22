@@ -38,6 +38,7 @@ vec3 radiance_light(vec2 pixel, vec3 view_position, vec3 normal, vec3 view, mat4
 	float tolerance = 0.01 * -view_position.z + 2.0 * fwidth(view_position.z);
 	vec3 bounce = vec3(0.0);
 	uvec4 bits[4];
+	int parity[4];
 	vec4 weights;
 	uvec4 any_bits = uvec4(0u);
 	for (int i = 0; i < 4; i++) {
@@ -50,6 +51,7 @@ vec3 radiance_light(vec2 pixel, vec3 view_position, vec3 normal, vec3 view, mat4
 		bounce += texel_light.rgb * weights[i];
 		bits[i] = uvec4(round(texelFetch(radiance_visibility, texel, 0) * 65535.0));
 		any_bits |= bits[i];
+		parity[i] = (texel.x + texel.y) & 1;
 	}
 	float total_weight = weights.x + weights.y + weights.z + weights.w;
 	weights /= total_weight;
@@ -68,9 +70,14 @@ vec3 radiance_light(vec2 pixel, vec3 view_position, vec3 normal, vec3 view, mat4
 			vec4 start_radius = texelFetch(radiance_emitters, ivec2(0, emitter), 0);
 			vec4 end_range = texelFetch(radiance_emitters, ivec2(1, emitter), 0);
 			vec3 light = texelFetch(radiance_emitters, ivec2(2, emitter), 0).rgb;
+			// Only two of the four samples tested this spell; see light_screen.glsl.
 			float visible = 0.0;
+			float tested = 1e-6;
 			for (int i = 0; i < 4; i++) {
-				visible += weights[i] * float((bits[i][group] >> uint(bit)) & 1u);
+				if (parity[i] == (emitter & 1)) {
+					visible += weights[i] * float((bits[i][group] >> uint(bit)) & 1u);
+					tested += weights[i];
+				}
 			}
 			vec3 span = end_range.xyz - start_radius.xyz;
 			float along = dot(position - start_radius.xyz, span) / max(dot(span, span), 1e-6);
@@ -78,7 +85,7 @@ vec3 radiance_light(vec2 pixel, vec3 view_position, vec3 normal, vec3 view, mat4
 			float reach = length(offset);
 			float edge = reach / end_range.w;
 			float window = max(1.0 - edge * edge * edge * edge, 0.0);
-			light *= visible * window * window / (reach * reach + start_radius.w * start_radius.w);
+			light *= visible / tested * window * window / (reach * reach + start_radius.w * start_radius.w);
 			vec3 direction = offset / max(reach, 1e-4);
 			diffuse += light * max(dot(world_normal, direction), 0.0);
 			highlight += light * radiance_highlight(world_normal, world_view, direction,
