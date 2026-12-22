@@ -31,6 +31,23 @@ static func from_standard(source: BaseMaterial3D) -> ShaderMaterial:
 	return copy
 
 
+## Compiles every kind of copy, which can stall the first launch on a computer. Call it
+## behind a loading screen if from_standard() is used later, for example on streamed ground.
+## Drivers compile only what is in a world, so this leaves four specks far below `parent`.
+static func prepare_all(parent: Node3D) -> void:
+	var speck := QuadMesh.new()
+	speck.size = Vector2.ONE * 0.001
+	for cutout: bool in [false, true]:
+		for two_sided: bool in [false, true]:
+			var material := ShaderMaterial.new()
+			material.shader = _variant(cutout, two_sided)
+			var instance := MeshInstance3D.new()
+			instance.mesh = speck
+			instance.material_override = material
+			instance.position.y = -1000.0
+			parent.add_child(instance)
+
+
 static func is_cutout(material: Material) -> bool:
 	var base := material as BaseMaterial3D
 	if base:

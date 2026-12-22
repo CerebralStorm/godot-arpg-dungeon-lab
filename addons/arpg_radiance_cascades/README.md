@@ -70,7 +70,7 @@ Up to 64 emitters light the scene at once. Beyond that, the ones nearest the cam
 - With only a few spells, an ordinary `OmniLight3D` with shadows is cheaper and can look much the same outdoors. Compare both in your own level first.
 - Transparent materials are not supported, since light is worked out for the opaque surface behind them.
 - Contact shadows are a guess from the depth image, so very thin things may cast none.
-- The first launch on a computer compiles the shaders, which can stall for a few seconds. Add the effect while a loading screen is up. Later launches are quick.
+- The first launch on a computer compiles the shaders, which can stall for a few seconds. Add the effect while a loading screen is up, and call `RadianceMaterial.prepare_all()` there if `from_standard()` is used later. Later launches are quick.
 - Where spells of different colors shine on a bumpy surface from opposite sides, the bumps show their average direction.
 - Tested with Godot 4.7.2 and 4.8 on an Apple M2 Pro, with Metal and with Vulkan through MoltenVK. Not yet tested on Windows.
 
