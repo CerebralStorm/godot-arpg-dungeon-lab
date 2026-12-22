@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://cv76yfkj44vo5"
+path="res://.godot/imported/watch_emitters.glsl-7b8b6ef5fce4a9bbe693473e3b860208.res"
+
+[deps]
+
+source_file="res://addons/arpg_radiance_cascades/shaders/watch_emitters.glsl"
+dest_files=["res://.godot/imported/watch_emitters.glsl-7b8b6ef5fce4a9bbe693473e3b860208.res"]
+
+[params]
+

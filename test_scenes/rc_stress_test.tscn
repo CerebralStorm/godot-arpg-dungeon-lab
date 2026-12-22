@@ -1,0 +1,42 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://test_scenes/dungeon_room.gd" id="room"]
+[ext_resource type="Script" path="res://test_scenes/scene_probe.gd" id="probe"]
+[ext_resource type="Script" path="res://addons/arpg_radiance_cascades/radiance_world_3d.gd" id="world"]
+[ext_resource type="Environment" path="res://test_scenes/dungeon_environment.tres" id="environment"]
+[ext_resource type="Compositor" path="res://test_scenes/dungeon_compositor.tres" id="compositor"]
+[ext_resource type="CompositorEffect" path="res://test_scenes/dungeon_radiance.tres" id="radiance"]
+[ext_resource type="Script" path="res://test_scenes/rc_stress_test.gd" id="stress"]
+
+[node name="RcStressTest" type="Node3D"]
+script = ExtResource("stress")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = ExtResource("environment")
+compositor = ExtResource("compositor")
+
+[node name="Moon" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-55, 30, 0)
+light_color = Color(0.6, 0.72, 1, 1)
+light_energy = 0.08
+shadow_enabled = true
+
+[node name="Room" type="Node3D" parent="."]
+script = ExtResource("room")
+
+[node name="RadianceWorld" type="Node" parent="." node_paths=PackedStringArray("geometry_root")]
+script = ExtResource("world")
+effect = ExtResource("radiance")
+geometry_root = NodePath("../Room")
+
+[node name="Isometric" type="Camera3D" parent="."]
+position = Vector3(0, 11.5, 9.8)
+rotation_degrees = Vector3(-50, 0, 0)
+current = true
+fov = 45.0
+
+[node name="Probe" type="Node" parent="." node_paths=PackedStringArray("cameras")]
+process_mode = 3
+script = ExtResource("probe")
+cameras = [NodePath("../Isometric")]
+shot_times = PackedFloat32Array(1, 2)

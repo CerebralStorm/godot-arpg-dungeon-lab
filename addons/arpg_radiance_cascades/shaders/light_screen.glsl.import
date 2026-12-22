@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://bxo1fjx7g4cec"
+path="res://.godot/imported/light_screen.glsl-831c9f57c672bb22c84e44a798d3dad2.res"
+
+[deps]
+
+source_file="res://addons/arpg_radiance_cascades/shaders/light_screen.glsl"
+dest_files=["res://.godot/imported/light_screen.glsl-831c9f57c672bb22c84e44a798d3dad2.res"]
+
+[params]
+

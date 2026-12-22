@@ -1,10 +1,6 @@
-# Godot ARPG dungeon lab
+# ARPG radiance cascades for Godot
 
-An experiment in Godot 4.7 (Forward+) that builds three systems for a top-down action RPG in one project:
-
-- **Lighting:** real-time bounce light from moving spells, using 3D radiance cascades.
-- **Levels:** a seeded generator for dungeons with several connected height tiers.
-- **Surfaces:** a CC0 texture pipeline and wet stone, mud and moss shaders.
+A Godot 4 (Forward+) plugin that lights a top-down action RPG with real-time bounce light from spells, using 3D radiance cascades.
 
 Work in progress happens on the `build` branch.
 
