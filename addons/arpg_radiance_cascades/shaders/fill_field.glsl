@@ -5,6 +5,7 @@
 #include "common.glslinc"
 layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
 layout(set = 1, binding = 0, rgba8) uniform writeonly image3D field_image;
+layout(set = 1, binding = 1, rgba16f) uniform writeonly image3D memory;
 
 // First image layer to look at, and whether to redo voxels that were already known.
 layout(push_constant, std430) uniform Pass { ivec4 layer_redo; } pass_data;
@@ -81,5 +82,6 @@ void main() {
 		node++;
 	}
 	vec3 albedo = nearest_placement < 0 ? vec3(0.0) : placements[nearest_placement].albedo.rgb;
+	imageStore(memory, texel, vec4(0.0));
 	imageStore(field_image, texel, vec4(albedo, nearest / FIELD_REACH));
 }

@@ -64,7 +64,7 @@ Up to 64 emitters light the scene at once. Beyond that, the ones nearest the cam
 - Only static `MeshInstance3D` and `MultiMeshInstance3D` geometry blocks and bounces light. Moving characters receive light but cast only short contact shadows from it.
 - Cut-out materials, such as leaves on cards, do not block light. A custom shader counts as solid unless its material has the metadata `radiance_cutout` set to `true`. Small copies in a `MultiMesh` are skipped too; see `smallest_copy`.
 - The distance field holds details down to about 12 cm (a quarter of `probe_spacing`). Finer ones cast rounded shadows or none.
-- Scene light bounces only from what is on screen. A sunlit wall just outside the picture adds nothing.
+- Scene light is only known where the camera has looked. A lit wall that leaves the picture is remembered while it stays within about 10 m of the view's center, at 77% of its glow in the test. One that was never on screen adds nothing, and a lamp that goes out off screen keeps glowing until the camera looks there again.
 - Light from spells bounces off screen in one color per mesh: the `radiance_albedo` metadata (a `Color`), or else the albedo of its `StandardMaterial3D`, or else gray.
 - Call `rebuild_geometry()` after changing the level. It simplifies each new mesh once, in the background, and the old lighting stays until all are ready. `is_preparing()` tells when that is.
 - With only a few spells, an ordinary `OmniLight3D` with shadows is cheaper and can look much the same outdoors. Compare both in your own level first.

@@ -8,6 +8,8 @@
 layout(local_size_x = 64) in;
 layout(set = 1, binding = 0) uniform sampler2D screen_light;
 layout(set = 1, binding = 1) uniform sampler2D screen_bounce;
+// The last light the camera saw at each voxel, and 1 in alpha where it has seen any.
+layout(set = 1, binding = 2, rgba16f) uniform image3D memory;
 
 // A top-down camera rarely sees what the sky side of a distant ray would light.
 const float HIGHEST_FAR_RAY = 0.6;
@@ -30,6 +32,23 @@ vec4 light_on_screen(vec3 position, vec3 normal, vec3 albedo) {
 	trust *= smoothstep(0.05, 0.3, dot(normal, normalize(frame.last_eye.xyz - position)));
 	trust *= 1.0 - smoothstep(0.2, 0.4, abs(clip.w - shown.a));
 	return vec4(shown.rgb, trust);
+}
+
+// Fills in what is off screen from memory. Places a spell shines on are not remembered,
+// because its light would stay behind when it moves on.
+vec4 light_seen(vec3 position, vec3 normal, vec3 albedo) {
+	vec4 shown = light_on_screen(position, normal, albedo);
+	ivec3 size = ivec3(frame.grid.xyz) * VOXELS_PER_PROBE;
+	ivec3 texel = ((ivec3(floor(position / voxel_size())) % size) + size) % size;
+	if (shown.a > 0.99) {
+		ivec3 probe = ivec3((position - frame.volume.xyz) / frame.volume.w + 0.5 * normal);
+		uvec2 spells = seen[probe_index(clamp(probe, ivec3(0), grid_at(0) - 1), grid_at(0))];
+		if ((spells.x | spells.y) == 0u) imageStore(memory, texel, vec4(shown.rgb, 1.0));
+		return shown;
+	}
+	if (frame.last_eye.w == 0.0) return shown;
+	vec4 remembered = imageLoad(memory, texel);
+	return vec4(mix(remembered.rgb, shown.rgb, shown.a), max(shown.a, remembered.a));
 }
 
 // Light arriving where a ray lands: every spell the nearby probes can see, plus the
@@ -127,7 +146,7 @@ void main() {
 			vec3 surface = position + direction * distance;
 			vec3 normal = field_normal(surface);
 			vec3 albedo = field_at(surface).rgb;
-			vec4 shown = light_on_screen(surface, normal, albedo);
+			vec4 shown = light_seen(surface, normal, albedo);
 			light.rgb = shown.rgb * frame.transport.x;
 			if (shown.a < 1.0) light.rgb = mix(albedo * light_at(surface, normal), light.rgb, shown.a);
 			light.a = min(distance / frame.scene.x, 1.0);

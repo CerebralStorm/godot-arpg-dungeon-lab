@@ -36,6 +36,7 @@ var direction_image: RID
 var _screen_light: RID
 var _screen_bounce: RID
 var _field_image: RID
+var _memory_image: RID
 
 var _device := RenderingServer.get_rendering_device()
 var _shaders: Dictionary[StringName, RID] = {}
@@ -62,14 +63,8 @@ func _init(cascade_count: int) -> void:
 	smooth.repeat_v = RenderingDevice.SAMPLER_REPEAT_MODE_REPEAT
 	smooth.repeat_w = RenderingDevice.SAMPLER_REPEAT_MODE_REPEAT
 	_field_sampler = _device.sampler_create(smooth)
-	var field := RDTextureFormat.new()
-	field.texture_type = RenderingDevice.TEXTURE_TYPE_3D
-	field.format = RenderingDevice.DATA_FORMAT_R8G8B8A8_UNORM
-	field.width = GRID.x * VOXELS_PER_PROBE
-	field.height = GRID.y * VOXELS_PER_PROBE
-	field.depth = GRID.z * VOXELS_PER_PROBE
-	field.usage_bits = RenderingDevice.TEXTURE_USAGE_SAMPLING_BIT | RenderingDevice.TEXTURE_USAGE_STORAGE_BIT
-	_field_image = _device.texture_create(field, RDTextureView.new())
+	_field_image = _volume(RenderingDevice.DATA_FORMAT_R8G8B8A8_UNORM)
+	_memory_image = _volume(RenderingDevice.DATA_FORMAT_R16G16B16A16_SFLOAT)
 	var probes := 0
 	var rays := 0
 	for level: int in cascade_count:
@@ -92,7 +87,7 @@ func free_resources() -> void:
 			_device.free_rid(rid)
 	_device.free_rid(_sampler)
 	_device.free_rid(_field_sampler)
-	free_images([_field_image])
+	free_images([_field_image, _memory_image])
 	free_images(screen_images())
 
 
@@ -161,7 +156,10 @@ func refill_field(part: int) -> void:
 
 
 func _fill_layers(first: int, count: int, redo: bool) -> void:
-	var image: Array[RDUniform] = [_uniform(0, RenderingDevice.UNIFORM_TYPE_IMAGE, [_field_image])]
+	var image: Array[RDUniform] = [
+		_uniform(0, RenderingDevice.UNIFORM_TYPE_IMAGE, [_field_image]),
+		_uniform(1, RenderingDevice.UNIFORM_TYPE_IMAGE, [_memory_image]),
+	]
 	var list := _begin(&"fill", [first, int(redo), 0, 0])
 	_device.compute_list_bind_uniform_set(list, UniformSetCacheRD.get_cache(_shaders[&"fill"], 1, image), 1)
 	_device.compute_list_dispatch(list, GRID.x * VOXELS_PER_PROBE / 4, GRID.y * VOXELS_PER_PROBE / 4, count / 4)
@@ -220,6 +218,7 @@ func _dispatch(key: StringName, count: int, level: int) -> void:
 		var shown: Array[RDUniform] = [
 			_uniform(0, RenderingDevice.UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, [_sampler, _screen_light]),
 			_uniform(1, RenderingDevice.UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, [_sampler, _screen_bounce]),
+			_uniform(2, RenderingDevice.UNIFORM_TYPE_IMAGE, [_memory_image]),
 		]
 		_device.compute_list_bind_uniform_set(list, UniformSetCacheRD.get_cache(_shaders[key], 1, shown), 1)
 	_device.compute_list_dispatch(list, ceili(float(count) / GROUP_SIZE), 1, 1)
@@ -273,6 +272,18 @@ func _replace_storage(binding: Binding, data: PackedFloat32Array) -> void:
 	if bytes.is_empty():
 		bytes.resize(SMALLEST_BUFFER)
 	_buffers[binding] = _device.storage_buffer_create(bytes.size(), bytes)
+
+
+## An image with one texel per voxel of the distance field.
+func _volume(data_format: RenderingDevice.DataFormat) -> RID:
+	var format := RDTextureFormat.new()
+	format.texture_type = RenderingDevice.TEXTURE_TYPE_3D
+	format.format = data_format
+	format.width = GRID.x * VOXELS_PER_PROBE
+	format.height = GRID.y * VOXELS_PER_PROBE
+	format.depth = GRID.z * VOXELS_PER_PROBE
+	format.usage_bits = RenderingDevice.TEXTURE_USAGE_SAMPLING_BIT | RenderingDevice.TEXTURE_USAGE_STORAGE_BIT
+	return _device.texture_create(format, RDTextureView.new())
 
 
 func _image(size: Vector2i) -> RID:
