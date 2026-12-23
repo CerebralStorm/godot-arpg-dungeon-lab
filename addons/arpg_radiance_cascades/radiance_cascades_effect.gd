@@ -54,7 +54,8 @@ func _init() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE and _gpu:
-		RenderingServer.call_on_render_thread(_gpu.free_resources)
+		var gpu := _gpu
+		RenderingServer.call_on_render_thread(func() -> void: gpu.free_resources())
 
 
 ## Negative until the first frame has produced something for materials to read.
@@ -153,15 +154,14 @@ func _update_flash(emitters: PackedFloat32Array) -> void:
 
 
 func _prepare_gpu(size: Vector2i) -> void:
+	var outdated: RadianceGPU = null
 	if not _gpu or _gpu_cascade_count != cascade_count:
-		var outdated := _gpu
+		outdated = _gpu
 		_gpu = RadianceGPU.new(cascade_count)
 		_gpu_cascade_count = cascade_count
 		_corner = Vector3i.MAX
 		if _geometry:
 			_gpu.set_geometry(_geometry)
-		if outdated:
-			_free_later(outdated.free_resources)
 	var old_images := _gpu.screen_images()
 	if _gpu.resize_screen(size):
 		_is_screen_usable = false
@@ -170,7 +170,10 @@ func _prepare_gpu(size: Vector2i) -> void:
 			&"radiance_direct": _gpu.direct_image,
 			&"radiance_direction": _gpu.direction_image,
 		})
-		_free_later(_gpu.free_images.bind(old_images))
+		var gpu := _gpu
+		_free_later(func() -> void: gpu.free_images(old_images))
+	if outdated:
+		_free_later(func() -> void: outdated.free_resources())
 
 
 ## Godot drops a material whose global texture is swapped mid-frame. So new textures
@@ -187,6 +190,7 @@ func _publish(images: Dictionary[StringName, RID]) -> void:
 	apply.call_deferred()
 
 
+## Pass a lambda. It keeps the object it frees alive until then, which a plain method does not.
 func _free_later(release: Callable) -> void:
 	RenderingServer.call_on_render_thread.bind(release).call_deferred()
 
@@ -203,7 +207,7 @@ func _pack_frame(
 		origin.x, origin.y, origin.z, probe_spacing,
 		grid.x, grid.y, grid.z, cascade_count,
 		moved.x, moved.y, moved.z, emitter_count,
-		1.0 - bounce_falloff, lerpf(responsiveness, 1.0, _flash), max_distance, 0.0,
+		1.0 - bounce_falloff, lerpf(responsiveness, 1.0, _flash), max_distance, _gpu.node_count,
 	])
 	_add_matrix(values, _last_world_to_clip)
 	values.append_array([

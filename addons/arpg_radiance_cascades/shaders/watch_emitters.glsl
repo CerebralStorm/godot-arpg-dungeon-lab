@@ -14,9 +14,9 @@ void main() {
 	vec3 position = probe_position(probe_at(index, grid), 0);
 	uvec2 bits = uvec2(0u);
 	bool inside = (links[index] & INSIDE_WALL) != 0u;
-	for (int i = 0; i < int(frame.moved.w) && !inside; ++i) {
+	for (int i = 0; i < int(frame.emitter_count) && !inside; ++i) {
 		vec3 target = nearest_emitter_point(emitters[i], position);
-		if (distance(position, target) >= emitters[i].end_range.w + frame.volume.w) continue;
+		if (distance(position, target) >= emitters[i].end_range.w + frame.probe_spacing) continue;
 		if (!is_far_blocked(position, target)) bits[i >> 5] |= 1u << (i & 31);
 	}
 	seen[index] = bits;

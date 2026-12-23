@@ -6,8 +6,11 @@ godot="${GODOT:-/Applications/Godot.app/Contents/MacOS/Godot}"
 logs="$(mktemp -d)"
 trap 'rm -rf "$logs"' EXIT
 tools/import.sh >"$logs/import"
+# macOS does not draw covered windows, so these stay on top and beside each other.
+offset=0
 for test in tests/test_*.gd; do
-	"$godot" --path . --resolution 960x540 --quit-after 900 --script "$test" >"$logs/$(basename "$test")" 2>&1 &
+	"$godot" --path . --resolution 960x540 --always-on-top --position "$offset,$offset" --quit-after 900 --script "$test" >"$logs/$(basename "$test")" 2>&1 &
+	offset=$((offset + 40))
 done
 wait
 grep -hE 'PASS|FAIL|^  |ERROR' "$logs"/* || true

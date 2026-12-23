@@ -22,8 +22,8 @@ layout(set = 1, binding = 3, rgba16f) uniform writeonly image2D direction_image;
 
 // World position and distance along the view axis.
 vec4 surface_at(ivec2 pixel) {
-	pixel = clamp(pixel, ivec2(0), ivec2(frame.screen.zw) - 1);
-	vec2 ndc = (vec2(pixel) + 0.5) / frame.screen.zw * 2.0 - 1.0;
+	pixel = clamp(pixel, ivec2(0), ivec2(frame.full_size) - 1);
+	vec2 ndc = (vec2(pixel) + 0.5) / frame.full_size * 2.0 - 1.0;
 	// Godot's view projection already matches the reversed depth buffer.
 	vec4 world = frame.clip_to_world * vec4(ndc, texelFetch(depth_buffer, pixel, 0).r, 1.0);
 	return vec4(world.xyz, 1.0) / world.w;
@@ -43,7 +43,7 @@ vec3 flat_normal(ivec2 pixel, vec4 surface) {
 // Bounce light, and in alpha how open the surroundings are.
 vec4 bounce_at(vec3 position, vec3 normal) {
 	ivec3 grid = grid_at(0);
-	vec3 inside = (position - frame.volume.xyz) / frame.volume.w;
+	vec3 inside = (position - frame.volume_corner) / frame.probe_spacing;
 	vec3 border = min(inside, vec3(grid) - inside);
 	float edge_fade = clamp(min(border.x, border.z) * 0.5, 0.0, 1.0);
 	if (edge_fade <= 0.0) return vec4(0.0, 0.0, 0.0, 1.0);
@@ -89,7 +89,7 @@ float contact_share(vec3 start, vec3 target) {
 		vec4 clip = frame.world_to_clip * vec4(start + stride * float(i), 1.0);
 		vec2 place = clip.xy / clip.w * 0.5 + 0.5;
 		if (any(lessThan(place, vec2(0.0))) || any(greaterThanEqual(place, vec2(1.0)))) break;
-		float behind = clip.w - surface_at(ivec2(place * frame.screen.zw)).w;
+		float behind = clip.w - surface_at(ivec2(place * frame.full_size)).w;
 		// Fades in and out again with depth, since either limit is only a guess.
 		float blocked = smoothstep(0.25 * SURFACE_GAP, SURFACE_GAP, behind)
 				* (1.0 - smoothstep(0.3 * ASSUMED_THICKNESS, ASSUMED_THICKNESS, behind));
@@ -125,7 +125,7 @@ float strength_of(vec3 light) {
 void light_from_spells(vec3 position, vec3 normal, out vec3 light, out vec4 direction_spread) {
 	light = vec3(0.0);
 	direction_spread = vec4(0.0);
-	int count = int(frame.moved.w);
+	int count = int(frame.emitter_count);
 	vec3 offset;
 	float possible = 0.0;
 	for (int i = 0; i < count; ++i) {
@@ -133,7 +133,7 @@ void light_from_spells(vec3 position, vec3 normal, out vec3 light, out vec4 dire
 	}
 	if (possible <= 0.0) return;
 	ivec3 grid = grid_at(0);
-	ivec3 probe = ivec3((position - frame.volume.xyz) / frame.volume.w + 0.5 * normal);
+	ivec3 probe = ivec3((position - frame.volume_corner) / frame.probe_spacing + 0.5 * normal);
 	uvec2 seen_nearby = seen[probe_index(clamp(probe, ivec3(0), grid - 1), grid)];
 	float total = 0.0;
 	for (int i = 0; i < count; ++i) {
@@ -163,13 +163,13 @@ float nearby_openness(vec3 position, vec3 normal) {
 
 void main() {
 	ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
-	if (any(greaterThanEqual(texel, ivec2(frame.screen.xy)))) return;
+	if (any(greaterThanEqual(texel, ivec2(frame.half_size)))) return;
 	ivec2 pixel = texel * 2;
 	vec4 bounce = vec4(0.0, 0.0, 0.0, 1.0);
 	vec3 direct = vec3(0.0);
 	vec4 direction_spread = vec4(0.0);
 	float depth = 1e4;
-	if (texelFetch(depth_buffer, min(pixel, ivec2(frame.screen.zw) - 1), 0).r > 0.0) {
+	if (texelFetch(depth_buffer, min(pixel, ivec2(frame.full_size) - 1), 0).r > 0.0) {
 		vec4 surface = surface_at(pixel);
 		vec3 normal = flat_normal(pixel, surface);
 		bounce = bounce_at(surface.xyz, normal);

@@ -11,7 +11,7 @@ layout(push_constant, std430) uniform Pass { ivec4 cascade; } pass_data;
 
 // Last update's bounce light and openness, allowing for how far the volume has moved since.
 vec4 bounce_last_time(ivec3 probe, int face) {
-	ivec3 before = probe + ivec3(frame.moved.xyz);
+	ivec3 before = probe + ivec3(frame.moved);
 	ivec3 grid = grid_at(0);
 	if (any(lessThan(before, ivec3(0))) || any(greaterThanEqual(before, grid))) return vec4(0.0, 0.0, 0.0, 1.0);
 	return unpack_light(bounce_before[probe_index(before, grid) * FACES + face]);
@@ -37,7 +37,7 @@ int first_ray(int level) {
 
 // The eight cascade `level` probes around a point: lowest corner and blend factors.
 void surrounding_probes(vec3 position, int level, out ivec3 corner, out vec3 blend) {
-	vec3 cell = clamp((position - frame.volume.xyz) / spacing_at(level) - 0.5,
+	vec3 cell = clamp((position - frame.volume_corner) / spacing_at(level) - 0.5,
 			vec3(0.0), vec3(grid_at(level)) - 1.001);
 	corner = ivec3(cell);
 	blend = cell - vec3(corner);
@@ -54,5 +54,5 @@ float corner_weight(ivec3 offset, vec3 blend) {
 
 // Probes behind the surface belong to the other side of the wall.
 float in_front(vec3 probe, vec3 position, vec3 normal) {
-	return smoothstep(0.0, 0.3 * frame.volume.w, dot(probe - position, normal));
+	return smoothstep(0.0, 0.3 * frame.probe_spacing, dot(probe - position, normal));
 }

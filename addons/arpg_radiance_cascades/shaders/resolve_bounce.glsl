@@ -12,7 +12,7 @@ void main() {
 	int ray_count = BASE_DIRECTIONS.x * BASE_DIRECTIONS.y;
 	ivec3 probe = probe_at(index, grid);
 	// Probes that just came into the volume have no history to ease from.
-	ivec3 before = probe + ivec3(frame.moved.xyz);
+	ivec3 before = probe + ivec3(frame.moved);
 	bool known = all(greaterThanEqual(before, ivec3(0))) && all(lessThan(before, grid));
 	for (int face = 0; face < FACES; ++face) {
 		vec4 total = vec4(0.0);
@@ -24,7 +24,7 @@ void main() {
 			total_weight += weight;
 		}
 		vec4 light = total / total_weight;
-		if (known) light = mix(bounce_last_time(probe, face), light, frame.transport.y);
+		if (known) light = mix(bounce_last_time(probe, face), light, frame.new_light);
 		bounce_after[index * FACES + face] = pack_light(light.rgb, light.a);
 	}
 }

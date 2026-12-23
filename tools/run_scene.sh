@@ -11,7 +11,8 @@ tools/import.sh >/dev/null
 set -- --path . --resolution "$resolution" ${4:+--rendering-driver "$4"} "$scene"
 case "$mode" in
 	play) exec "$godot" "$@" ;;
-	capture) exec "$godot" --fixed-fps 60 "$@" -- --capture ;;
-	benchmark) exec "$godot" --disable-vsync "$@" -- --benchmark=600 ;;
+	# macOS does not draw covered windows, so these two stay on top.
+	capture) exec "$godot" --always-on-top --fixed-fps 60 "$@" -- --capture ;;
+	benchmark) exec "$godot" --always-on-top --disable-vsync "$@" -- --benchmark=600 ;;
 	*) echo "Unknown mode: $mode" >&2; exit 2 ;;
 esac

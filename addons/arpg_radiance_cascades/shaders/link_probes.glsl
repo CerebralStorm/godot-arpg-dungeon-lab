@@ -18,7 +18,7 @@ void main() {
 	// stay unmarked, but nothing can see them anyway.
 	Hit nearest = trace(position, -field_normal(position), FIELD_REACH, false);
 	if (nearest.found && nearest.from_behind) mask |= INSIDE_WALL;
-	if (level + 1 < int(frame.grid.w)) {
+	if (level + 1 < int(frame.cascade_count)) {
 		ivec3 corner;
 		vec3 blend;
 		surrounding_probes(position, level + 1, corner, blend);

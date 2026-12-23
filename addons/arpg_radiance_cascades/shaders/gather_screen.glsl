@@ -16,7 +16,7 @@ layout(set = 1, binding = 3, rgba16f) uniform writeonly image2D screen_bounce;
 void main() {
 	ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
 	if (any(greaterThanEqual(texel, imageSize(screen_light)))) return;
-	ivec2 last = ivec2(frame.screen.xy) - 1;
+	ivec2 last = ivec2(frame.half_size) - 1;
 	// The bounce image holds each surface's depth, at half resolution.
 	float depth = texelFetch(last_bounce, min(texel * 4 + 2, last), 0).a;
 	vec3 total = vec3(0.0);

@@ -18,7 +18,7 @@ var _surfaces: Array[RadianceSurface] = []
 func _init(mesh: Mesh) -> void:
 	for surface: int in mesh.get_surface_count():
 		# Leaves on see-through cards would block light as solid cards.
-		if not RadianceMaterial.is_cutout(mesh.surface_get_material(surface)):
+		if _has_triangles(mesh, surface) and not RadianceMaterial.is_cutout(mesh.surface_get_material(surface)):
 			_surfaces.append(RadianceSurface.new(mesh, surface))
 
 
@@ -52,6 +52,14 @@ func prepare() -> void:
 func bounds() -> AABB:
 	var low := Vector3(nodes[0], nodes[1], nodes[2])
 	return AABB(low, Vector3(nodes[4], nodes[5], nodes[6]) - low)
+
+
+## Lines and points block no light. Nor does an ImmediateMesh, which is for debug drawing.
+static func _has_triangles(mesh: Mesh, surface: int) -> bool:
+	var stored := mesh as ArrayMesh
+	if stored:
+		return stored.surface_get_primitive_type(surface) == Mesh.PRIMITIVE_TRIANGLES
+	return not (mesh is ImmediateMesh or mesh is PointMesh)
 
 
 static func _simplified_corners(source: Array) -> PackedVector3Array:

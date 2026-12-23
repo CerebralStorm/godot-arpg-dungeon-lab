@@ -33,6 +33,8 @@ enum Binding {
 var bounce_image: RID
 var direct_image: RID
 var direction_image: RID
+## Size of the tree over everything that blocks light.
+var node_count := 0
 var _screen_light: RID
 var _screen_bounce: RID
 var _field_image: RID
@@ -45,7 +47,6 @@ var _buffers: Dictionary[Binding, RID] = {}
 var _sampler: RID
 var _field_sampler: RID
 var _cascade_count: int
-var _node_count := 0
 var _turn := 0
 var _screen_size := Vector2i.ZERO
 
@@ -100,7 +101,7 @@ func free_images(images: Array[RID]) -> void:
 ## Null means that nothing blocks light.
 func set_geometry(geometry: RadianceGeometry) -> void:
 	var nothing := PackedFloat32Array()
-	_node_count = geometry.nodes.size() / RadianceGeometry.FLOATS_PER_NODE if geometry else 0
+	node_count = geometry.nodes.size() / RadianceGeometry.FLOATS_PER_NODE if geometry else 0
 	_replace_storage(Binding.NODES, geometry.nodes if geometry else nothing)
 	_replace_storage(Binding.PLACEMENTS, geometry.placements if geometry else nothing)
 	_replace_storage(Binding.SHAPE_NODES, geometry.shape_nodes if geometry else nothing)
@@ -136,8 +137,8 @@ func half_size() -> Vector2i:
 	return (_screen_size + Vector2i.ONE) / 2
 
 
+## `values` fills the Frame block in common.glslinc up to the screen sizes, which are added here.
 func set_frame(values: PackedFloat32Array) -> void:
-	values[47] = _node_count
 	values.append_array([half_size().x, half_size().y, _screen_size.x, _screen_size.y])
 	var bytes := values.to_byte_array()
 	_device.buffer_update(_buffers[Binding.FRAME], 0, bytes.size(), bytes)

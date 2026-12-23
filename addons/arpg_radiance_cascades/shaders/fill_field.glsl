@@ -59,19 +59,19 @@ void search_shape(int index, vec3 point, inout float nearest, inout int nearest_
 }
 
 void main() {
-	ivec3 size = ivec3(frame.grid.xyz) * VOXELS_PER_PROBE;
+	ivec3 size = ivec3(frame.grid) * VOXELS_PER_PROBE;
 	// The image wraps around, so voxels keep their place while the volume moves.
 	ivec3 texel = ivec3(gl_GlobalInvocationID) + ivec3(0, 0, pass_data.layer_redo.x);
-	ivec3 corner = ivec3(round(frame.volume.xyz / frame.volume.w)) * VOXELS_PER_PROBE;
+	ivec3 corner = ivec3(round(frame.volume_corner / frame.probe_spacing)) * VOXELS_PER_PROBE;
 	ivec3 voxel = ((texel - corner) % size + size) % size;
-	ivec3 before = voxel + ivec3(frame.moved.xyz) * VOXELS_PER_PROBE;
+	ivec3 before = voxel + ivec3(frame.moved) * VOXELS_PER_PROBE;
 	bool known = all(greaterThanEqual(before, ivec3(0))) && all(lessThan(before, size));
 	if (known && pass_data.layer_redo.y == 0) return;
-	vec3 point = frame.volume.xyz + (vec3(voxel) + 0.5) * voxel_size();
+	vec3 point = frame.volume_corner + (vec3(voxel) + 0.5) * voxel_size();
 	float nearest = FIELD_REACH;
 	int nearest_placement = -1;
 	int node = 0;
-	while (node < int(frame.transport.w)) {
+	while (node < int(frame.node_count)) {
 		Node box = nodes[node];
 		if (box_distance(box, point) >= nearest) {
 			node = int(box.high_skip.w);

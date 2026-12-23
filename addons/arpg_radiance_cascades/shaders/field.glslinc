@@ -7,13 +7,13 @@ layout(set = 2, binding = 0) uniform sampler3D field;
 
 // Color and distance to the nearest surface.
 vec4 field_at(vec3 position) {
-	vec4 sampled = textureLod(field, position / (frame.grid.xyz * frame.volume.w), 0.0);
+	vec4 sampled = textureLod(field, position / (frame.grid * frame.probe_spacing), 0.0);
 	return vec4(sampled.rgb, sampled.a * FIELD_REACH);
 }
 
 bool in_field(vec3 position) {
-	vec3 cell = (position - frame.volume.xyz) / frame.volume.w;
-	return all(greaterThan(cell, vec3(0.25))) && all(lessThan(cell, frame.grid.xyz - 0.25));
+	vec3 cell = (position - frame.volume_corner) / frame.probe_spacing;
+	return all(greaterThan(cell, vec3(0.25))) && all(lessThan(cell, frame.grid - 0.25));
 }
 
 // Distance along the ray to the first surface, or `limit` if it meets none. Surfaces

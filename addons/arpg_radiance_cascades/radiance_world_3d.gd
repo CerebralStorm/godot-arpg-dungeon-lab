@@ -23,6 +23,10 @@ var _is_outdated := false
 
 
 func _ready() -> void:
+	if not effect or not geometry_root:
+		push_error("%s does nothing yet: set its Effect and Geometry Root before the scene starts." % name)
+		set_process(false)
+		return
 	rebuild_geometry()
 
 
@@ -36,6 +40,7 @@ func _process(_delta: float) -> void:
 func _exit_tree() -> void:
 	for task: int in _tasks:
 		WorkerThreadPool.wait_for_task_completion(task)
+	_tasks.clear()
 	RenderingServer.global_shader_parameter_set(&"radiance_intensity", -1.0)
 
 
@@ -144,9 +149,11 @@ func _pack_emitters() -> PackedFloat32Array:
 
 
 func _keep_nearest(emitters: Array[RadianceEmitter3D]) -> void:
-	var eye := get_viewport().get_camera_3d().global_position
-	emitters.sort_custom(
-		func(a: RadianceEmitter3D, b: RadianceEmitter3D) -> bool:
-			return eye.distance_squared_to(a.global_position) < eye.distance_squared_to(b.global_position)
-	)
+	var camera := get_viewport().get_camera_3d()
+	if camera:
+		var eye := camera.global_position
+		emitters.sort_custom(
+			func(a: RadianceEmitter3D, b: RadianceEmitter3D) -> bool:
+				return eye.distance_squared_to(a.global_position) < eye.distance_squared_to(b.global_position)
+		)
 	emitters.resize(RadianceGPU.MAX_EMITTERS)

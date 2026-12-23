@@ -16,7 +16,7 @@ const float HIGHEST_FAR_RAY = 0.6;
 
 // What the last frame showed at this place, and how far that can be trusted.
 vec4 light_on_screen(vec3 position, vec3 normal, vec3 albedo) {
-	if (frame.last_eye.w == 0.0) return vec4(0.0);
+	if (frame.has_last_picture == 0.0) return vec4(0.0);
 	vec4 clip = frame.last_world_to_clip * vec4(position, 1.0);
 	vec2 place = clip.xy / clip.w * 0.5 + 0.5;
 	vec2 border = min(place, 1.0 - place);
@@ -25,11 +25,11 @@ vec4 light_on_screen(vec3 position, vec3 normal, vec3 albedo) {
 	vec4 shown = texelFetch(screen_light, texel, 0);
 	// The picture already holds bounce light. Taking out what a high intensity added to
 	// it keeps light from feeding on itself.
-	vec3 boost = albedo * texelFetch(screen_bounce, texel, 0).rgb * max(frame.scene.y - 1.0, 0.0);
+	vec3 boost = albedo * texelFetch(screen_bounce, texel, 0).rgb * max(frame.bounce_intensity - 1.0, 0.0);
 	shown.rgb = max(shown.rgb - boost, 0.0);
 	float trust = smoothstep(0.0, 0.05, min(border.x, border.y));
 	// The far side of a thin wall must not pick up the side the camera sees.
-	trust *= smoothstep(0.05, 0.3, dot(normal, normalize(frame.last_eye.xyz - position)));
+	trust *= smoothstep(0.05, 0.3, dot(normal, normalize(frame.last_eye - position)));
 	trust *= 1.0 - smoothstep(0.2, 0.4, abs(clip.w - shown.a));
 	return vec4(shown.rgb, trust);
 }
@@ -38,15 +38,15 @@ vec4 light_on_screen(vec3 position, vec3 normal, vec3 albedo) {
 // because its light would stay behind when it moves on.
 vec4 light_seen(vec3 position, vec3 normal, vec3 albedo) {
 	vec4 shown = light_on_screen(position, normal, albedo);
-	ivec3 size = ivec3(frame.grid.xyz) * VOXELS_PER_PROBE;
+	ivec3 size = ivec3(frame.grid) * VOXELS_PER_PROBE;
 	ivec3 texel = ((ivec3(floor(position / voxel_size())) % size) + size) % size;
 	if (shown.a > 0.99) {
-		ivec3 probe = ivec3((position - frame.volume.xyz) / frame.volume.w + 0.5 * normal);
+		ivec3 probe = ivec3((position - frame.volume_corner) / frame.probe_spacing + 0.5 * normal);
 		uvec2 spells = seen[probe_index(clamp(probe, ivec3(0), grid_at(0) - 1), grid_at(0))];
 		if ((spells.x | spells.y) == 0u) imageStore(memory, texel, vec4(shown.rgb, 1.0));
 		return shown;
 	}
-	if (frame.last_eye.w == 0.0) return shown;
+	if (frame.has_last_picture == 0.0) return shown;
 	vec4 remembered = imageLoad(memory, texel);
 	return vec4(mix(remembered.rgb, shown.rgb, shown.a), max(shown.a, remembered.a));
 }
@@ -56,7 +56,7 @@ vec4 light_seen(vec3 position, vec3 normal, vec3 albedo) {
 vec3 light_at(vec3 position, vec3 normal) {
 	ivec3 corner;
 	vec3 blend;
-	surrounding_probes(position + normal * 0.5 * frame.volume.w, 0, corner, blend);
+	surrounding_probes(position + normal * 0.5 * frame.probe_spacing, 0, corner, blend);
 	vec3 squared = normal * normal;
 	vec3 bounced = vec3(0.0);
 	float weights[8];
@@ -95,7 +95,7 @@ vec3 light_at(vec3 position, vec3 normal) {
 			direct += emitter.light.rgb * emitter_falloff(emitter, reach) * cosine * visible;
 		}
 	}
-	return (direct + bounced * frame.transport.x) / total_weight;
+	return (direct + bounced * frame.bounce_kept) / total_weight;
 }
 
 // Light and openness that the next cascade gathered in this direction.
@@ -133,7 +133,7 @@ void main() {
 	ivec2 cell = ivec2(index % direction_count % directions.x, index % direction_count / directions.x);
 	vec3 position = probe_position(probe_at(probe, grid), level);
 	vec3 direction = ray_direction(cell, directions);
-	float reach = min(frame.volume.w * 1.5 * float((2 << level) - 1), frame.transport.z);
+	float reach = min(frame.probe_spacing * 1.5 * float((2 << level) - 1), frame.max_distance);
 	bool inside = (links[first_probe(level) + probe] & INSIDE_WALL) != 0u;
 	vec4 light = vec4(0.0, 0.0, 0.0, 1.0);
 	if (!inside && (level == 0 || direction.y < HIGHEST_FAR_RAY)) {
@@ -141,15 +141,15 @@ void main() {
 		// little, and without it rays near a floor would begin underneath it.
 		float distance = march(position, direction, reach, false);
 		if (distance >= reach) {
-			if (level + 1 < int(frame.grid.w)) light = light_beyond(position, probe, level, cell, directions);
+			if (level + 1 < int(frame.cascade_count)) light = light_beyond(position, probe, level, cell, directions);
 		} else {
 			vec3 surface = position + direction * distance;
 			vec3 normal = field_normal(surface);
 			vec3 albedo = field_at(surface).rgb;
 			vec4 shown = light_seen(surface, normal, albedo);
-			light.rgb = shown.rgb * frame.transport.x;
+			light.rgb = shown.rgb * frame.bounce_kept;
 			if (shown.a < 1.0) light.rgb = mix(albedo * light_at(surface, normal), light.rgb, shown.a);
-			light.a = min(distance / frame.scene.x, 1.0);
+			light.a = min(distance / frame.occlusion_reach, 1.0);
 		}
 	}
 	radiance[first_ray(level) + index] = pack_light(light.rgb, light.a);
