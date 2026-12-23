@@ -1,12 +1,25 @@
 # ARPG radiance cascades for Godot
 
-A Godot 4 (Forward+) plugin for global illumination in top-down action RPGs. Every fireball casts soft shadows, everything bright on screen bounces colored light onto nearby floors, walls and characters, and corners darken, all in real time.
+A Godot 4 (Forward+) plugin for real-time global illumination in top-down and isometric 3D games. It was built for ARPG spells: every fireball casts soft shadows, everything bright on screen bounces colored light onto nearby floors, walls and characters, and corners darken.
 
 ![Thirty moving spells in the test room](docs/images/thirty_spells.jpg)
 
 ![An ordinary lamp whose light bounces off a red wall](docs/images/scene_light.jpg)
 
 The plugin is the folder [addons/arpg_radiance_cascades](addons/arpg_radiance_cascades). Its [README](addons/arpg_radiance_cascades/README.md) covers installation, settings and limits. The rest of this repository tests it.
+
+## Is it right for your game?
+
+It was built and tested only with a top-down camera.
+
+| Your game | Fit |
+| --- | --- |
+| Top-down or isometric 3D, with many moving lights such as spells, torches or explosions | Yes, this is what it is for |
+| Top-down 3D with only a few lights | Try an ordinary `OmniLight3D` with shadows first. It is cheaper and can look much the same |
+| First-person, third-person or side-on 3D | Untested. By default it lights an area of about 20 x 20 m, 6 m high, and light the camera has not seen does not bounce |
+| 2D, or the Mobile and Compatibility renderers | No |
+
+The current version has been tested on an Apple M2 Pro. An earlier version also ran on Windows with a GeForce RTX 5060 laptop. See the plugin's [limits](addons/arpg_radiance_cascades/README.md#limits) for the rest.
 
 ## Try it
 
