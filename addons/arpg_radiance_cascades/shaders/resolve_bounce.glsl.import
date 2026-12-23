@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://br8mvdu7o2gom"
+path="res://.godot/imported/resolve_bounce.glsl-3c351ea46be6ddd3cac8ea3b32ec718c.res"
+
+[deps]
+
+source_file="res://addons/arpg_radiance_cascades/shaders/resolve_bounce.glsl"
+dest_files=["res://.godot/imported/resolve_bounce.glsl-3c351ea46be6ddd3cac8ea3b32ec718c.res"]
+
+[params]
+

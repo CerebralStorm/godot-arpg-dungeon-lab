@@ -1,0 +1,183 @@
+// Shared by every compute pass. Cascade 0 is the finest probe grid; each level
+// above has half the probes along x and z, four times the directions and twice the
+// reach. Height keeps every probe: game levels are wide and low, and a coarser grid
+// would put most of its probes under the floor or above the walls.
+
+#define FACES 6
+#define BASE_DIRECTIONS ivec2(8, 4)
+// The distance field: its detail, and the largest distance it holds, in meters.
+#define VOXELS_PER_PROBE 4
+#define FIELD_REACH 1.0
+// Rays leave a surface from here. Must exceed TOLERANCE in radiance_shape.gd.
+#define SURFACE_GAP 0.04
+
+layout(set = 0, binding = 0, std140) uniform Frame {
+	mat4 clip_to_world;
+	mat4 world_to_clip;
+	vec4 volume;    // Lowest corner, probe spacing.
+	vec4 grid;      // Probes per axis in cascade 0, cascade count.
+	vec4 moved;     // Probes the volume moved since the last update, emitter count.
+	vec4 transport; // Light kept per bounce, new light per frame, max distance, node count.
+	mat4 last_world_to_clip;
+	vec4 last_eye;  // Camera position in the last frame, and whether that frame is usable.
+	vec4 scene;     // Reach of ambient occlusion, brightness of bounce light.
+	vec4 screen;    // Half resolution size, full resolution size.
+} frame;
+
+struct Node { vec4 low_leaf; vec4 high_skip; };
+struct Triangle { vec4 corner; vec4 first; vec4 second; };
+// One copy of a shape. `to_shape` and `to_world` hold matrix rows. `range` is its first
+// and last node, its first triangle and its smallest scale.
+struct Placement { vec4 to_shape[3]; vec4 to_world[3]; vec4 range; vec4 albedo; };
+struct Emitter { vec4 start_radius; vec4 end_range; vec4 light; };
+
+layout(set = 0, binding = 1, std430) readonly buffer Nodes { Node nodes[]; };
+layout(set = 0, binding = 2, std430) readonly buffer Triangles { Triangle triangles[]; };
+layout(set = 0, binding = 3, std430) readonly buffer Emitters { Emitter emitters[]; };
+layout(set = 0, binding = 9, std430) readonly buffer ShapeNodes { Node shape_nodes[]; };
+layout(set = 0, binding = 10, std430) readonly buffer Placements { Placement placements[]; };
+
+vec3 to_space(vec4 rows[3], vec4 point) {
+	return vec3(dot(rows[0], point), dot(rows[1], point), dot(rows[2], point));
+}
+
+float voxel_size() {
+	return frame.volume.w / float(VOXELS_PER_PROBE);
+}
+
+ivec3 grid_at(int level) {
+	ivec3 grid = ivec3(frame.grid.xyz);
+	grid.xz = (grid.xz + (1 << level) - 1) >> level;
+	return grid;
+}
+
+vec3 spacing_at(int level) {
+	float wide = float(1 << level);
+	return frame.volume.w * vec3(wide, 1.0, wide);
+}
+
+int probe_index(ivec3 probe, ivec3 grid) {
+	return probe.x + grid.x * (probe.y + grid.y * probe.z);
+}
+
+ivec3 probe_at(int index, ivec3 grid) {
+	return ivec3(index % grid.x, (index / grid.x) % grid.y, index / (grid.x * grid.y));
+}
+
+vec3 probe_position(ivec3 probe, int level) {
+	return frame.volume.xyz + (vec3(probe) + 0.5) * spacing_at(level);
+}
+
+vec3 face_direction(int face) {
+	vec3 direction = vec3(0.0);
+	direction[face >> 1] = (face & 1) == 0 ? 1.0 : -1.0;
+	return direction;
+}
+
+// Equal solid angles, so four child directions average back to their parent.
+vec3 ray_direction(ivec2 cell, ivec2 directions) {
+	float angle = (float(cell.x) + 0.5) / float(directions.x) * 6.28318531;
+	float y = 1.0 - 2.0 * (float(cell.y) + 0.5) / float(directions.y);
+	return vec3(cos(angle), 0.0, sin(angle)) * sqrt(max(0.0, 1.0 - y * y)) + vec3(0.0, y, 0.0);
+}
+
+uvec2 pack_light(vec3 light, float extra) {
+	return uvec2(packHalf2x16(light.rg), packHalf2x16(vec2(light.b, extra)));
+}
+
+vec4 unpack_light(uvec2 bits) {
+	return vec4(unpackHalf2x16(bits.x), unpackHalf2x16(bits.y));
+}
+
+struct Hit { float distance; bool found; bool from_behind; };
+
+bool meets_box(Node box, vec3 origin, vec3 inverse_direction, float limit) {
+	vec3 a = (box.low_leaf.xyz - origin) * inverse_direction;
+	vec3 b = (box.high_skip.xyz - origin) * inverse_direction;
+	vec3 near = min(a, b);
+	vec3 far = max(a, b);
+	return max(max(near.x, near.y), max(near.z, 0.0)) <= min(min(far.x, far.y), min(far.z, limit));
+}
+
+vec3 safe_inverse(vec3 direction) {
+	return 1.0 / mix(direction, vec3(1e-7), lessThan(abs(direction), vec3(1e-7)));
+}
+
+// Walks one shape. The ray moves into the shape's space but keeps its length, so
+// distances there still count in world meters.
+void trace_shape(int index, vec3 world_origin, vec3 world_direction, bool any_hit, inout Hit hit) {
+	Placement placement = placements[index];
+	vec3 origin = to_space(placement.to_shape, vec4(world_origin, 1.0));
+	vec3 direction = to_space(placement.to_shape, vec4(world_direction, 0.0));
+	vec3 inverse_direction = safe_inverse(direction);
+	int first_node = int(placement.range.x);
+	int last_node = int(placement.range.y);
+	int first_triangle = int(placement.range.z);
+	int node = first_node;
+	while (node < last_node) {
+		Node box = shape_nodes[node];
+		if (!meets_box(box, origin, inverse_direction, hit.distance)) {
+			node = first_node + int(box.high_skip.w);
+			continue;
+		}
+		int leaf = int(box.low_leaf.w);
+		int start = first_triangle + (leaf >> 3);
+		for (int triangle = start; triangle < start + (leaf & 7); ++triangle) {
+			Triangle candidate = triangles[triangle];
+			vec3 p = cross(direction, candidate.second.xyz);
+			float determinant = dot(candidate.first.xyz, p);
+			if (abs(determinant) < 1e-9) continue;
+			vec3 s = (origin - candidate.corner.xyz) / determinant;
+			float u = dot(s, p);
+			vec3 q = cross(s, candidate.first.xyz);
+			float v = dot(direction, q);
+			float t = dot(candidate.second.xyz, q);
+			if (u < 0.0 || v < 0.0 || u + v > 1.0 || t < 0.0 || t >= hit.distance) continue;
+			// Godot winds front faces clockwise.
+			hit = Hit(t, true, determinant > 0.0);
+			if (any_hit) return;
+		}
+		node++;
+	}
+}
+
+// With any_hit the walk stops at the first blocker, which is all a shadow test needs.
+Hit trace(vec3 origin, vec3 direction, float limit, bool any_hit) {
+	Hit hit = Hit(limit, false, false);
+	vec3 inverse_direction = safe_inverse(direction);
+	int node = 0;
+	int node_count = int(frame.transport.w);
+	while (node < node_count) {
+		Node box = nodes[node];
+		if (!meets_box(box, origin, inverse_direction, hit.distance)) {
+			node = int(box.high_skip.w);
+			continue;
+		}
+		int leaf = int(box.low_leaf.w);
+		if (leaf != 0) {
+			trace_shape(leaf >> 3, origin, direction, any_hit, hit);
+			if (any_hit && hit.found) return hit;
+		}
+		node++;
+	}
+	return hit;
+}
+
+bool is_blocked(vec3 from, vec3 to) {
+	vec3 offset = to - from;
+	float reach = length(offset);
+	return reach > 1e-4 && trace(from, offset / reach, reach, true).found;
+}
+
+// The emitter point nearest to `position`, which stands in for the whole shape.
+vec3 nearest_emitter_point(Emitter emitter, vec3 position) {
+	vec3 span = emitter.end_range.xyz - emitter.start_radius.xyz;
+	float along = dot(position - emitter.start_radius.xyz, span) / max(dot(span, span), 1e-6);
+	return emitter.start_radius.xyz + span * clamp(along, 0.0, 1.0);
+}
+
+float emitter_falloff(Emitter emitter, float reach) {
+	float edge = reach / emitter.end_range.w;
+	float window = max(1.0 - edge * edge * edge * edge, 0.0);
+	return window * window / (reach * reach + emitter.start_radius.w * emitter.start_radius.w);
+}

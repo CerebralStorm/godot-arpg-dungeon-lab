@@ -1,0 +1,6 @@
+[gd_resource type="Compositor" format=3]
+
+[ext_resource type="CompositorEffect" path="res://test_scenes/dungeon_radiance.tres" id="radiance"]
+
+[resource]
+compositor_effects = Array[CompositorEffect]([ExtResource("radiance")])

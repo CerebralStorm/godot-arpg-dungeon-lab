@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://btu0mjmbrwteh"
+path="res://.godot/imported/fill_field.glsl-a4e68e6dc6d88715b7165ff0903b4bed.res"
+
+[deps]
+
+source_file="res://addons/arpg_radiance_cascades/shaders/fill_field.glsl"
+dest_files=["res://.godot/imported/fill_field.glsl-a4e68e6dc6d88715b7165ff0903b4bed.res"]
+
+[params]
+

@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://djncpxu5nlohd"
+path="res://.godot/imported/trace_cascade.glsl-1f3b49d8486ba367240019305086078e.res"
+
+[deps]
+
+source_file="res://addons/arpg_radiance_cascades/shaders/trace_cascade.glsl"
+dest_files=["res://.godot/imported/trace_cascade.glsl-1f3b49d8486ba367240019305086078e.res"]
+
+[params]
+

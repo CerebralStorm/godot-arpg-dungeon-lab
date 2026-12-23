@@ -1,7 +1,4 @@
 .godot/
 .DS_Store
-__pycache__/
-tools/.venv/
-tools/.cache/
 debug_captures/*
 !debug_captures/.gdignore

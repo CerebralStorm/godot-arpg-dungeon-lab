@@ -1,0 +1,71 @@
+// Rays through the distance field. Their cost does not depend on how detailed the level is.
+layout(set = 2, binding = 0) uniform sampler3D field;
+
+#define MAX_STEPS 48
+// Every surface counts as this many voxels thick on each side, so no ray slips through.
+#define SURFACE_VOXELS 0.7
+
+// Color and distance to the nearest surface.
+vec4 field_at(vec3 position) {
+	vec4 sampled = textureLod(field, position / (frame.grid.xyz * frame.volume.w), 0.0);
+	return vec4(sampled.rgb, sampled.a * FIELD_REACH);
+}
+
+bool in_field(vec3 position) {
+	vec3 cell = (position - frame.volume.xyz) / frame.volume.w;
+	return all(greaterThan(cell, vec3(0.25))) && all(lessThan(cell, frame.grid.xyz - 0.25));
+}
+
+// Distance along the ray to the first surface, or `limit` if it meets none. Surfaces
+// thin out toward both ends, so a ray can leave one wall and reach a point near another.
+float march(vec3 origin, vec3 direction, float limit, bool ends_at_point) {
+	float thickness = SURFACE_VOXELS * voxel_size();
+	float travelled = 0.5 * voxel_size();
+	for (int step = 0; step < MAX_STEPS && travelled < limit; ++step) {
+		vec3 position = origin + direction * travelled;
+		if (!in_field(position)) return limit;
+		float reach = field_at(position).a;
+		float to_end = ends_at_point ? min(travelled, limit - travelled) : travelled;
+		if (reach < min(thickness, 0.3 * to_end)) return travelled;
+		travelled += max(reach, 0.5 * voxel_size());
+	}
+	return limit;
+}
+
+// Share of a glowing ball of this size that is visible. Shadows blur with distance from
+// what casts them, because the ray widens toward the ball.
+float visible_share(vec3 from, vec3 to, float size) {
+	vec3 offset = to - from;
+	float reach = length(offset);
+	vec3 direction = offset / max(reach, 1e-4);
+	float thickness = 0.5 * SURFACE_VOXELS * voxel_size();
+	float travelled = 0.5 * voxel_size();
+	float share = 1.0;
+	for (int step = 0; step < MAX_STEPS && travelled < reach; ++step) {
+		vec3 position = from + direction * travelled;
+		if (!in_field(position)) break;
+		float gap = field_at(position).a;
+		float to_end = 0.3 * min(travelled, reach - travelled);
+		float blocked_below = min(thickness, to_end);
+		float width = min(size * travelled / reach + 0.5 * thickness, to_end);
+		share = min(share, (gap - blocked_below) / max(width, 1e-4));
+		if (share <= 0.0) return 0.0;
+		travelled += max(gap, 0.5 * voxel_size());
+	}
+	return smoothstep(0.0, 1.0, share);
+}
+
+bool is_far_blocked(vec3 from, vec3 to) {
+	vec3 offset = to - from;
+	float reach = length(offset);
+	return reach > 1e-4 && march(from, offset / reach, reach, true) < reach;
+}
+
+// Points away from the nearest surface.
+vec3 field_normal(vec3 position) {
+	vec2 side = vec2(voxel_size(), 0.0);
+	return normalize(vec3(
+			field_at(position + side.xyy).a - field_at(position - side.xyy).a,
+			field_at(position + side.yxy).a - field_at(position - side.yxy).a,
+			field_at(position + side.yyx).a - field_at(position - side.yyx).a) + 1e-6);
+}
